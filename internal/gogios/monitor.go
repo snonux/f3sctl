@@ -17,11 +17,13 @@ package gogios
 // The transport is the allowlisted-agent-verb SSH call power's shutdown and
 // zusb paths make, narrowed to the one method this concern uses (GatewayVerb,
 // below) so a fake standing in for the transport does not have to satisfy
-// power's whole PowerBackend. Every caller holds the key the gateways accept
-// (pi0/pi1, or the API's job child there): a command that mutes or un-mutes
-// refuses, or goes through the API, where the key is missing. The cluster wait asks a NodeProbe
-// which nodes are down rather than reaching back into power.Engine, so the
-// Monitor is testable without an Engine at all.
+// power's whole PowerBackend. SSH is the only transport: the gateways accept
+// only the key pinned to pi0/pi1, and the CLI sends every mute or un-mute
+// from a machine without it through the API (or refuses it up front); only
+// an explicit `--local monitoring mute|unmute` there reaches this and fails
+// at the SSH step. The cluster wait asks a NodeProbe which nodes are down
+// rather than reaching back into power.Engine, so the Monitor is testable
+// without an Engine at all.
 
 import (
 	"context"
