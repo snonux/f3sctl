@@ -20,8 +20,10 @@ type interfaceAddrsFunc func() ([]net.Addr, error)
 // lab LAN, and any wake whose interface list could not be read.
 var errWakeOffLAN = errors.New("cannot wake from here")
 
-// isWake reports whether args name a valid wake: `power on`, `power all on`
-// or `power <host> on`.
+// isWake reports whether args name a valid wake: `power on`, `power all on`,
+// `power hosts on` or `power <host> on` -- every command that sends a magic
+// packet. `power vms on` is not one: it only starts guests on hosts that are
+// already up, so where its packet would land is no question.
 //
 // Built on parsePowerArgs, the same parse powerActionFor and isShutdown use,
 // so the routing decision and the local dispatch cannot disagree about which
@@ -31,7 +33,7 @@ func isWake(args []string) bool {
 		return false
 	}
 	sp, ok := parsePowerArgs(args[1:])
-	return ok && sp.verb == "on"
+	return ok && sp.verb == "on" && sp.target != targetVMs
 }
 
 // onBroadcastLAN reports whether any of addrs sits on the subnet whose

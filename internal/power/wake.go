@@ -10,7 +10,7 @@ import (
 	"github.com/snonux/f3sctl/internal/inventory"
 )
 
-// On wakes the k3s bhyve hosts f0/f1/f2.
+// On wakes the k3s bhyve hosts f0/f1/f2 and starts their k3s guests.
 //
 // Order matters: the fans go on before the hosts, not after, so the rack is
 // never under load without cooling. If the plug cannot be switched, nothing is
@@ -20,9 +20,54 @@ func (e *Engine) On(ctx context.Context, log io.Writer) error {
 	return e.on(ctx, log, e.cfg.Inventory.PowerGroup())
 }
 
-// on is the shared wake sequence: fans first, then magic packets, then wait for
-// the cluster and clear the Gogios mute.
+// on is the shared wake sequence: fans first, then magic packets, then start
+// the k3s guests as their hosts boot, wait for the cluster and clear the
+// Gogios mute.
 func (e *Engine) on(ctx context.Context, log io.Writer, hosts []inventory.Host) error {
+	if err := e.wakeHosts(ctx, log, hosts); err != nil {
+		return err
+	}
+
+	// The k3s hosts boot with their guest off (vms.go), so the wake starts
+	// it once each host answers SSH. That runs alongside the Gogios wait
+	// below, which is waiting for exactly those guests; the log is shared by
+	// both goroutines, hence serialized.
+	log = serialized(log)
+	guests := e.startGuests(ctx, log, e.k3sHostsIn(hosts))
+
+	e.reporter().Step("waiting for the k3s nodes, then un-muting Gogios")
+
+	// While it waits for the cluster, UnmuteGogios re-sends the magic packets
+	// (rewake), since a host can ignore the first one. On timeout it un-mutes
+	// anyway, so a host that never came back alerts instead of hiding behind
+	// the mute, and names the missing nodes. That is the wake's error: the
+	// packets went out, but the cluster did not come back, and a job that
+	// says "done" would contradict the page. A gateway that could not be
+	// un-muted after a complete wake is reported too -- a mute left on one
+	// gateway is a monitoring gap -- but worded as what it is.
+	rewake := func() {
+		e.reporter().Step("re-sending Wake-on-LAN packets to hosts still down")
+		e.rewake(log, hosts)
+		e.reporter().Step("waiting for the k3s nodes, then un-muting Gogios")
+	}
+	err := e.UnmuteGogios(ctx, log, rewake)
+	// Once every k3s node answers, their guests are running whatever the
+	// starter last saw (it may not have heard back from its last vm-start
+	// yet), so its leftovers only matter when the wait failed.
+	if pending := guests.stop(); err != nil {
+		reportUnstartedGuests(log, pending)
+	}
+	if err != nil {
+		return wakeUnmuteError(ctx, err)
+	}
+
+	fmt.Fprintln(log, "All k3s nodes answer; Gogios monitoring is un-muted.")
+	return nil
+}
+
+// wakeHosts is the first half of every wake: the fans on, then one magic
+// packet per host. It returns before waiting for anything.
+func (e *Engine) wakeHosts(ctx context.Context, log io.Writer, hosts []inventory.Host) error {
 	e.logWarnings(log)
 
 	e.reporter().Step("switching the rack fans on")
@@ -45,27 +90,6 @@ func (e *Engine) on(ctx context.Context, log io.Writer, hosts []inventory.Host) 
 		}
 		e.reporter().HostState(h.Name, HostDone, "magic packet sent")
 	}
-
-	e.reporter().Step("waiting for the k3s nodes, then un-muting Gogios")
-
-	// While it waits for the cluster, UnmuteGogios re-sends the magic packets
-	// (rewake), since a host can ignore the first one. On timeout it un-mutes
-	// anyway, so a host that never came back alerts instead of hiding behind
-	// the mute, and names the missing nodes. That is the wake's error: the
-	// packets went out, but the cluster did not come back, and a job that
-	// says "done" would contradict the page. A gateway that could not be
-	// un-muted after a complete wake is reported too -- a mute left on one
-	// gateway is a monitoring gap -- but worded as what it is.
-	rewake := func() {
-		e.reporter().Step("re-sending Wake-on-LAN packets to hosts still down")
-		e.rewake(log, hosts)
-		e.reporter().Step("waiting for the k3s nodes, then un-muting Gogios")
-	}
-	if err := e.UnmuteGogios(ctx, log, rewake); err != nil {
-		return wakeUnmuteError(ctx, err)
-	}
-
-	fmt.Fprintln(log, "All k3s nodes answer; Gogios monitoring is un-muted.")
 	return nil
 }
 
@@ -121,12 +145,20 @@ func (e *Engine) OnAll(ctx context.Context, log io.Writer) error {
 }
 
 // OnHost wakes a single named host, without touching the fans or the Gogios
-// marker. Used for f3, which is not part of the cluster.
+// marker. For a k3s host (f0/f1/f2) it then waits for the host to boot and
+// starts its k3s guest, since those hosts no longer autostart it (vms.go);
+// f3 keeps vm-bhyve's own autostart, so its wake is the packet alone.
 func (e *Engine) OnHost(ctx context.Context, log io.Writer, name string) error {
 	h, err := e.powerHost(name)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(log, "Sending a magic packet to %s (%s)...\n", h.Name, h.MAC)
-	return e.powerBackend().Wake(h)
+	if err := e.powerBackend().Wake(h); err != nil {
+		return err
+	}
+	if len(e.k3sHostsIn([]inventory.Host{h})) == 0 {
+		return nil
+	}
+	return e.startHostGuest(ctx, log, h)
 }

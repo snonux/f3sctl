@@ -84,6 +84,7 @@ func TestPrivilegedVerbsAreMarked(t *testing.T) {
 		"zusb-unload":  true,
 		"carp-quiesce": true,
 		"poweroff":     true,
+		"vm-start":     true,
 	}
 
 	got := map[string]bool{}

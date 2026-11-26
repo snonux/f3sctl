@@ -328,30 +328,36 @@ func wakeConfigWithoutKey(t *testing.T, api *fakeMonitorAPI) config.Config {
 	return cfg
 }
 
-// End to end through run(): the reported failure, a local `power all on`
-// without a key, now un-mutes through the API.
-func TestPowerAllOnWithoutAKeyUnmutesThroughTheAPI(t *testing.T) {
+// End to end through run(): a `power all on` with no readable SSH key here
+// (the laptop from task 5l2) no longer wakes locally and un-mutes through
+// the API: starting the k3s guests needs the key too, so the whole wake goes
+// through the API (routeGuestStart), and nothing is sent from here.
+func TestPowerAllOnWithoutAKeyGoesThroughTheAPI(t *testing.T) {
 	api := newFakeMonitorAPI(t)
 	cfg := wakeConfigWithoutKey(t, api)
 
-	out, _, err := runCLI(t, cfg, hostsUp(), "power", "all", "on")
-	if err != nil {
-		t.Fatalf("power all on: %v\n%s", err, out)
+	out, stderr, _ := runCLI(t, cfg, hostsUp(), "power", "all", "on")
+	if !strings.Contains(stderr, "waking through the API") {
+		t.Errorf("stderr = %q, want the wake routed through the API", stderr)
 	}
-	if api.posts != 1 || !strings.Contains(out, "Gogios un-muted on fishfinger (via the API)") {
-		t.Errorf("posts = %d, output = %q, want the un-mute sent through the API", api.posts, out)
+	if strings.Contains(out, "magic packet") {
+		t.Errorf("output = %q, want no local wake", out)
 	}
 }
 
-// Negative: --local keeps the API out of the path, so the same wake fails on
-// the missing key and the API is never asked.
+// Negative: --local keeps the API out of the path, so the same wake is refused
+// on the missing key, before any fan or packet, and the API is never asked.
 func TestPowerAllOnLocalWithoutAKeyDoesNotUseTheAPI(t *testing.T) {
 	api := newFakeMonitorAPI(t)
 	cfg := wakeConfigWithoutKey(t, api)
 
-	_, _, err := runCLI(t, cfg, hostsUp(), "--local", "power", "all", "on")
-	if err == nil || !strings.Contains(err.Error(), "could not gogios-unmute Gogios on: [blowfish fishfinger]") {
-		t.Fatalf("err = %v, want the SSH un-mute failure", err)
+	out, _, err := runCLI(t, cfg, hostsUp(), "--local", "power", "all", "on")
+	if err == nil || !strings.Contains(err.Error(), "cannot start the k3s guests from here") ||
+		!strings.Contains(err.Error(), "power hosts on") {
+		t.Fatalf("err = %v, want the keyless guest start refused, naming `power hosts on`", err)
+	}
+	if strings.Contains(out, "magic packet") {
+		t.Errorf("output = %q, want the refusal before any packet", out)
 	}
 	if api.posts != 0 {
 		t.Errorf("posts = %d, want the API untouched under --local", api.posts)

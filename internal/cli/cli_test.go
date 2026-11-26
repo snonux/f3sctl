@@ -128,7 +128,7 @@ func TestRunHonoursTheCallersContext(t *testing.T) {
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			shelly := powertest.NewFakeShelly(t, false)
-			cfg := powerConfig(t, shelly)
+			cfg := withReadableIdentity(t, powerConfig(t, shelly))
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
@@ -610,6 +610,15 @@ func powerConfig(t *testing.T, s *powertest.FakeShelly) config.Config {
 	return cfg
 }
 
+// withReadableIdentity gives cfg a readable (if bogus) f3sctl SSH key, as on
+// pi0/pi1: a wake that starts the k3s guests refuses, or goes through the
+// API, without one (startsGuests), so a test of the local wake needs it.
+func withReadableIdentity(t *testing.T, cfg config.Config) config.Config {
+	t.Helper()
+	cfg.SSHIdentity = configWithIdentity(t, true).SSHIdentity
+	return cfg
+}
+
 // TestPowerRejectsMalformedSpellings is the regression test for the bug where
 // `power` dispatched on its first word alone and dropped whatever followed:
 // `power on f3` ran the CLUSTER-WIDE wake and discarded "f3", and
@@ -741,7 +750,7 @@ func TestIsShutdownAgreesWithPowerActionFor(t *testing.T) {
 // then a magic packet to every host of the power group -- which excludes f3.
 func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	cfg := powerConfig(t, shelly)
+	cfg := withReadableIdentity(t, powerConfig(t, shelly))
 
 	out, _, err := runCLI(t, cfg, hostsUp(), "power", "on")
 	if err != nil {
@@ -763,7 +772,7 @@ func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 // to be silently confused with.
 func TestPowerAllOnWakesEveryFHost(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	cfg := powerConfig(t, shelly)
+	cfg := withReadableIdentity(t, powerConfig(t, shelly))
 
 	out, _, err := runCLI(t, cfg, hostsUp(), "power", "all", "on")
 	if err != nil {
@@ -901,6 +910,14 @@ func (s *spyEngine) CycleAll(context.Context, io.Writer) error {
 	return s.record("CycleAll", "")
 }
 
+func (s *spyEngine) OnHostsOnly(context.Context, io.Writer) error {
+	return s.record("OnHostsOnly", "")
+}
+
+func (s *spyEngine) StartVMs(context.Context, io.Writer) error {
+	return s.record("StartVMs", "")
+}
+
 func (s *spyEngine) OnHost(_ context.Context, _ io.Writer, name string) error {
 	return s.record("OnHost", name)
 }
@@ -951,6 +968,8 @@ func TestPowerActionForBindsTheRightMethod(t *testing.T) {
 		{[]string{"all", "on"}, "OnAll", ""},
 		{[]string{"all", "off"}, "OffAll", ""},
 		{[]string{"all", "cycle"}, "CycleAll", ""},
+		{[]string{"hosts", "on"}, "OnHostsOnly", ""},
+		{[]string{"vms", "on"}, "StartVMs", ""},
 		{[]string{"f0", "on"}, "OnHost", "f0"},
 		{[]string{"f0", "off"}, "OffHost", "f0"},
 		{[]string{"f3", "on"}, "OnHost", "f3"},

@@ -189,6 +189,13 @@ func EveryFHostStatuses(inv inventory.Inventory, statuses []HostStatus) []HostSt
 	return statusesIn(inv.EveryFHost(), statuses)
 }
 
+// K3sNodeStatuses returns the statuses of the k3s nodes (r0/r1/r2, the
+// cluster role) -- what `power vms on` starts and the wake waits for -- in
+// snapshot order.
+func K3sNodeStatuses(inv inventory.Inventory, statuses []HostStatus) []HostStatus {
+	return statusesIn(inv.ByRole(inventory.RoleCluster), statuses)
+}
+
 // statusesIn keeps the statuses whose host is in group. A status for a host
 // the group does not contain -- whatever its Role -- is dropped.
 func statusesIn(group []inventory.Host, statuses []HostStatus) []HostStatus {

@@ -74,7 +74,7 @@ func (f globalFlags) useAPI(args []string) bool {
 	if f.remote {
 		return true
 	}
-	return isShutdown(args) || isMonitoring(args) || isGogios(args)
+	return isShutdown(args) || isVMStart(args) || isMonitoring(args) || isGogios(args)
 }
 
 // isMonitoring reports whether args name a valid `monitoring` command.

@@ -94,6 +94,14 @@ type Engine struct {
 	acOffDwell   time.Duration
 	acSettleWait time.Duration
 
+	// vmPollEvery and hostRewakeEvery pace untilHostsUp (vms.go): the gap
+	// between its sshd dials, and between the magic packets it re-sends to
+	// hosts still silent. Fields only so tests need not wait real seconds;
+	// zero means the vmPollInterval/hostRewakeInterval defaults, read through
+	// vmPoll and hostRewake.
+	vmPollEvery     time.Duration
+	hostRewakeEvery time.Duration
+
 	// power, probe, fans, nfs and zusb are the abstractions Engine's policy
 	// methods (off, on, awaitPowerDown, zusbPreflight, and the
 	// smaller steps they call) act through, rather than shelling out to

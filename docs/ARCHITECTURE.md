@@ -287,6 +287,7 @@ flowchart LR
     V --> Z2["zusb-unload *"]
     V --> C1["carp-quiesce *"]
     V --> P2["poweroff *"]
+    V --> VS["vm-start *"]
     V -.->|"anything else"| X["refused"]
     style X fill:#fce8e6,stroke:#ea4335
 ```

@@ -205,6 +205,22 @@ A client should not assume one implies the other. With f0–f2 up and only f3
 down, `power-on` is absent (the cluster is already up) while `all-on` is
 offered. Render whichever the server gives you.
 
+#### Hosts without their k3s guests
+
+The k3s hosts f0–f2 do not autostart r0/r1/r2; every wake of them
+(`power-on`, `all-on`, `f0-on` …) starts the guests itself. Two more actions
+on the power folder take that apart:
+
+- `hosts-on` (`POST /power/hosts/on`, CLI `power hosts on`) wakes f0–f2 and
+  waits until each answers SSH. It starts no guest and leaves Gogios muted:
+  the cluster's hosts up, Kubernetes down. Offered whenever `power-on` is.
+- `vms-on` (`POST /power/vms/on`, CLI `power vms on`) starts the guests,
+  waits for r0/r1/r2 and un-mutes Gogios. Offered only while every
+  power-group host answers SSH and a k3s node is down, which is the state
+  `hosts-on` leaves behind (or a k3s host rebooted by hand).
+
+Both return a job like every other power action.
+
 #### Power cycle
 
 `all-cycle` (`POST /power/all/cycle`, CLI `power all cycle`) is a cold restart
@@ -762,7 +778,7 @@ project assumes — you will never see the refusal anyway.
   the root's folders and the read-only resources is rendering the whole API.
   Nested under those folders (not on the root): `fans` and `ac` under AC
   control, `monitoring` and the Gogios drill-downs under Gogios
-- action `name`s: `power-on`, `power-off`, `f3-on`, `f3-off`, `fans-on`,
+- action `name`s: `power-on`, `power-off`, `hosts-on`, `vms-on`, `f3-on`, `f3-off`, `fans-on`,
   `fans-off`, `ac-on`, `ac-off`, `monitoring-mute`, `monitoring-unmute`,
   `gogios-cache-clear` — advertised where their section folder puts them
   (host power on `/power`; Shelly plug switches on `/ac-control`; the mute

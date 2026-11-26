@@ -22,6 +22,12 @@ import (
 // call with their key. This makes the wake's un-mute take the same route in
 // the same situation (task 5l2), without spreading the key any further.
 //
+// Since the k3s guests stopped autostarting (task gl4), a wake that un-mutes
+// also starts those guests over SSH, so a keyless one goes through the API
+// wholesale (routeGuestStart) or is refused (runPower); runPower no longer
+// reaches this with no key, and the API route below is kept only until it is
+// removed on its own.
+//
 // It returns nil -- keep the SSH verb -- when a key is readable (a run on
 // pi0/pi1, including the API's own detached jobs) or when --local asked for
 // the homelab to be driven with the API out of the path. Otherwise it returns

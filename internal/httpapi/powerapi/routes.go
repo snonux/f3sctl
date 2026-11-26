@@ -164,7 +164,9 @@ func (sf *Surface) acResourceRoutes() []contract.Route {
 	}
 }
 
-// clusterRoutes is the cluster-wide power pair: f0/f1/f2 only, f3 excluded.
+// clusterRoutes is the cluster-wide power pair, f0/f1/f2 only, f3 excluded,
+// plus the two halves of power-on taken apart: hosts-on wakes the hosts and
+// leaves their k3s guests off, vms-on starts the guests later.
 // The every-f-host pair lives in allHostsRoutes, and per-host actions in
 // hostRoutes, generated from the inventory. Like both of those, every route
 // here is a power operation, so jobRoutes sets its Handle and Response.
@@ -192,6 +194,29 @@ func (sf *Surface) clusterRoutes() []contract.Route {
 			Available: func(s contract.State) bool {
 				_, sshUp, _ := sf.clusterHostsUp(s)
 				return !JobRunning(s) && sshUp > 0
+			},
+		},
+		{
+			Name: "hosts-on", Title: "Power on " + hostList(sf.Inv.PowerGroup()) + " without their k3s guests",
+			Method: http.MethodPost, Path: "/power/hosts/on", Action: true,
+			CLIVerb: "power hosts on",
+			// The same rule as power-on, which it is minus the guest start
+			// (power.Engine.OnHostsOnly): offered while a host is off.
+			Available: func(s contract.State) bool {
+				up, _, total := sf.clusterHostsUp(s)
+				return !JobRunning(s) && up < total
+			},
+		},
+		{
+			Name: "vms-on", Title: "Start the k3s guests on " + hostList(sf.Inv.PowerGroup()),
+			Method: http.MethodPost, Path: "/power/vms/on", Action: true,
+			CLIVerb: "power vms on",
+			// Offered once every host answers SSH -- the guest start runs
+			// over SSH and power.Engine.StartVMs refuses otherwise -- while
+			// a k3s node is still down: the state `power hosts on` leaves.
+			Available: func(s contract.State) bool {
+				_, sshUp, total := sf.clusterHostsUp(s)
+				return !JobRunning(s) && total > 0 && sshUp == total && sf.k3sNodesDown(s) > 0
 			},
 		},
 	})

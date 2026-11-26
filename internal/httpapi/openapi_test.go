@@ -129,6 +129,9 @@ func (m docMonitor) MonitoringStatus(context.Context) []gogios.GatewayMute {
 // is a well-behaved fake (writes succeed, no job, idle peer).
 type docOpts struct {
 	hostsUp, plugsOn, muted bool
+	// k3sDown leaves r0/r1/r2 down on an otherwise hot fleet: the state
+	// `power hosts on` leaves, the only one that offers vms-on.
+	k3sDown bool
 
 	eng     powerapi.Engine
 	jobs    powerapi.Jobs
@@ -152,6 +155,11 @@ func docServer(t *testing.T, o docOpts) *Server {
 	var hosts []power.HostStatus
 	for _, name := range []string{"f0", "f1", "f2", "f3"} {
 		hosts = append(hosts, power.HostStatus{Name: name, Role: "f", PingKnown: true, Ping: o.hostsUp, SSH: o.hostsUp})
+	}
+	if o.k3sDown {
+		for _, name := range []string{"r0", "r1", "r2"} {
+			hosts = append(hosts, power.HostStatus{Name: name, Role: "cluster", PingKnown: true})
+		}
 	}
 
 	cfg := config.Default()
@@ -241,7 +249,8 @@ func TestOpenAPIDocumentsTheStatusesHandlersReturn(t *testing.T) {
 }
 
 // TestEveryActionAnswersItsDeclaredSuccessStatus drives every action route
-// to success -- on a cold fleet or a hot one, whichever it is offered on,
+// to success -- on a cold fleet, a hot one, or a hot one with its k3s nodes
+// down (vms-on), whichever it is offered on,
 // with force=true so the off switches skip their confirming probe -- and
 // requires the status it answers to be exactly its Response.Status(). This is
 // what ties Response to the handler that actually serves the route. For a
@@ -250,10 +259,11 @@ func TestOpenAPIDocumentsTheStatusesHandlersReturn(t *testing.T) {
 // nothing otherwise.
 func TestEveryActionAnswersItsDeclaredSuccessStatus(t *testing.T) {
 	routes := testRoutes(inventory.Default())
-	jobs := []*fakeJobs{{}, {}}
+	jobs := []*fakeJobs{{}, {}, {}}
 	servers := []*Server{
 		docServer(t, docOpts{jobs: jobs[0]}),
 		docServer(t, docOpts{hostsUp: true, plugsOn: true, muted: true, jobs: jobs[1]}),
+		docServer(t, docOpts{hostsUp: true, plugsOn: true, muted: true, k3sDown: true, jobs: jobs[2]}),
 	}
 	force := url.Values{"force": {"true"}}
 	for _, r := range routes {

@@ -71,9 +71,10 @@ var needsReport = &gogios.Report{
 
 // needsBaseStates are states with every Need's state fetched: a partial mute
 // (so both mute actions are offered) and a report, which dropping them
-// changes, on two fleets (all up and all down) with the peer busy and idle.
+// changes, on three fleets (all up, all down, and f-hosts up with the k3s
+// nodes down) with the peer busy and idle.
 // The busy peer is what dropping NeedPeerBusy changes; the idle one is what
-// offers the power and plug actions at all -- between the four states every
+// offers the power and plug actions at all -- between the six states every
 // action is offered in at least one (TestNeedsBaseStatesOfferEveryAction), so
 // the guard never judges an action only in states where it is withheld anyway.
 func needsBaseStates() []contract.State {
@@ -84,16 +85,27 @@ func needsBaseStates() []contract.State {
 		}
 		return out
 	}
-	enriched := func(up, peerBusy bool) contract.State {
+	// k3sDown is the fleet `power hosts on` leaves: f-hosts up, r0/r1/r2
+	// down -- the only state that offers vms-on.
+	k3sDown := func() []power.HostStatus {
+		out := fHosts(true)
+		for _, h := range inventory.Default().ByRole(inventory.RoleCluster) {
+			out = append(out, power.HostStatus{Name: h.Name, Role: "cluster", PingKnown: true})
+		}
+		return out
+	}
+	enrichedHosts := func(hosts []power.HostStatus, up, peerBusy bool) contract.State {
 		s := powerapi.WithSnapshot(contract.State{PeerBusy: peerBusy}, powerapi.Snapshot{
-			Hosts: fHosts(up),
+			Hosts: hosts,
 			Fans:  power.FansState{On: up},
 			AC:    power.ACState{On: up},
 		})
 		s = gogiosapi.WithMonitoring(s, []gogios.GatewayMute{{Name: "blowfish", Muted: true}, {Name: "fishfinger"}})
 		return gogiosapi.WithReport(s, needsReport, nil)
 	}
-	return []contract.State{enriched(true, true), enriched(false, true), enriched(true, false), enriched(false, false)}
+	enriched := func(up, peerBusy bool) contract.State { return enrichedHosts(fHosts(up), up, peerBusy) }
+	return []contract.State{enriched(true, true), enriched(false, true), enriched(true, false), enriched(false, false),
+		enrichedHosts(k3sDown(), true, true), enrichedHosts(k3sDown(), true, false)}
 }
 
 // needsJobs is a powerapi.Jobs that never spawns a child and answers every

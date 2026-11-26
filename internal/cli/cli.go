@@ -23,18 +23,22 @@ const usage = `f3sctl - control the f3s homelab
 
 Usage:
   f3sctl power status          Probe f0-f3 and the k3s nodes
-  f3sctl power on              Fans on, wake f0/f1/f2, un-mute Gogios
+  f3sctl power on              Fans on, wake f0/f1/f2, start r0/r1/r2, un-mute Gogios
   f3sctl power off             Export zusb, mute Gogios, stop guests, power off f0/f1/f2
                                (goes through the API: only pi0/pi1 may shut hosts down;
                                the fans go off too, once f0/f1/f2 are silent -- f3
                                running does not keep them on, the plug does not cool it)
-  f3sctl power all on          Fans on, wake f0/f1/f2/f3, un-mute Gogios
+  f3sctl power all on          Fans on, wake f0/f1/f2/f3, start r0/r1/r2, un-mute Gogios
   f3sctl power all off         As "power off", but f3 too: the whole rack dark, then
                                fans off once nothing answers
   f3sctl power all cycle       Cold-cycle f0-f3: "power all off", cut f-host AC once
                                every f-host is dark, restore it, then "power all on"
                                (goes through the API, like every shutdown)
-  f3sctl power f0|f1|f2|f3 on  Wake one host only
+  f3sctl power hosts on        Fans on, wake f0/f1/f2, wait for them; the k3s guests
+                               (r0/r1/r2) stay off and Gogios stays muted
+  f3sctl power vms on          Start the k3s guests on f0/f1/f2 (already up), wait
+                               for r0/r1/r2, un-mute Gogios (goes through the API)
+  f3sctl power f0|f1|f2|f3 on  Wake one host only (f0-f2: and start its k3s guest)
   f3sctl power f0|f1|f2|f3 off Power off one host only (fans and Gogios untouched)
   f3sctl fans status           Rack-fan Shelly plug state
   f3sctl fans on               Switch the rack fans on
@@ -151,6 +155,11 @@ func run(ctx context.Context, cfg config.Config, args []string, stdout, stderr i
 		if handled || err != nil {
 			return err
 		}
+		// On the lab LAN, a wake that starts the k3s guests still needs the
+		// key pinned to pi0/pi1; without it here, it goes through the API.
+		if handled, err := routeGuestStart(ctx, cfg, args, flags, stdout, stderr); handled {
+			return err
+		}
 	}
 
 	return dispatchLocal(ctx, cfg, args, flags, stdout, stderr, reporter, seams)
@@ -218,14 +227,28 @@ func runPower(ctx context.Context, cfg config.Config, args []string, local bool,
 				"Drop --local to go through the API instead", idErr)
 		}
 	}
+	// Starting the k3s guests runs vm-start over SSH with that same key, so
+	// a wake that starts them refuses here, before any fan or packet, rather
+	// than waking the hosts and then retrying a doomed SSH for twenty
+	// minutes. `power hosts on` needs no key: it is the way to wake from here.
+	if startsGuests(cfg, append([]string{"power"}, args...)) {
+		if _, idErr := cfg.ResolveSSHIdentity(); idErr != nil {
+			return fmt.Errorf("cannot start the k3s guests from here: %w.\n"+
+				"The f3sctl key is pinned to pi0/pi1. Drop --local to go through the API, "+
+				"or run `f3sctl power hosts on` to wake the hosts without their guests", idErr)
+		}
+	}
 
 	eng, err := power.New(cfg)
 	if err != nil {
 		return err
 	}
 	eng.WithReporter(reporter)
-	// The wake's closing un-mute needs the key pinned to pi0/pi1; without one
-	// here, reach the gateways through the API like `monitoring unmute` does.
+	// The wake's closing un-mute needs the key pinned to pi0/pi1. Every power
+	// command that mutes or un-mutes now also needs that key for its own SSH
+	// (shutdowns, and the k3s guest start above), so by here a key is
+	// readable and this keeps the SSH verb; the API route it can pick is a
+	// leftover from when a keyless wake ran locally (see gatewaySwitchFor).
 	eng.WithGatewaySwitch(gatewaySwitchFor(cfg, local))
 	return act(ctx, eng, stdout)
 }
@@ -245,6 +268,8 @@ type powerEngine interface {
 	OnAll(ctx context.Context, log io.Writer) error
 	OffAll(ctx context.Context, log io.Writer) error
 	CycleAll(ctx context.Context, log io.Writer) error
+	OnHostsOnly(ctx context.Context, log io.Writer) error
+	StartVMs(ctx context.Context, log io.Writer) error
 	OnHost(ctx context.Context, log io.Writer, name string) error
 	OffHost(ctx context.Context, log io.Writer, name string) error
 	ProbeAll(ctx context.Context) []power.HostStatus
@@ -288,8 +313,16 @@ func hostOp(op func(powerEngine, context.Context, io.Writer, string) error, name
 // validation at all.
 type powerSpelling struct {
 	verb   string // "status", "on", "off", or "cycle" (only with target "all")
-	target string // "" (whole rack), "all", or a host name
+	target string // "" (whole rack), "all", targetHosts, targetVMs, or a host name
 }
+
+// targetHosts and targetVMs are the group words of `power hosts on` (wake
+// f0/f1/f2, leave their k3s guests off) and `power vms on` (start those
+// guests). Both are reserved host names (inventory.reservedHostNames).
+const (
+	targetHosts = "hosts"
+	targetVMs   = "vms"
+)
 
 // parsePowerArgs parses a `power` argument list -- args with the leading
 // "power" token already stripped -- into the one spelling it names. ok is
@@ -308,6 +341,11 @@ func parsePowerArgs(args []string) (sp powerSpelling, ok bool) {
 		// per-host spellings below.
 		case args[0] == "all" && (args[1] == "on" || args[1] == "off" || args[1] == "cycle"):
 			return powerSpelling{verb: args[1], target: "all"}, true
+		// "hosts" and "vms" are the two halves of a wake, k3s guests apart
+		// (power.Engine.OnHostsOnly and StartVMs). On only: shutting the
+		// guests down without their hosts is not a thing this tool does.
+		case (args[0] == targetHosts || args[0] == targetVMs) && args[1] == "on":
+			return powerSpelling{verb: "on", target: args[0]}, true
 		case isPowerVerb(args[0]):
 			// A verb where a host name belongs: `power off on`, `power status
 			// on`. Deliberately matched and rejected here, rather than falling
@@ -367,6 +405,10 @@ func powerActionForSpelling(sp powerSpelling) powerAction {
 		return rackOp(powerEngine.OffAll)
 	case sp.target == "all" && sp.verb == "cycle":
 		return rackOp(powerEngine.CycleAll)
+	case sp.target == targetHosts:
+		return rackOp(powerEngine.OnHostsOnly)
+	case sp.target == targetVMs:
+		return rackOp(powerEngine.StartVMs)
 	case sp.verb == "on":
 		return hostOp(powerEngine.OnHost, sp.target)
 	default: // sp.verb == "off"

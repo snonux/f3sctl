@@ -202,6 +202,13 @@ func (sf *Surface) clusterHostsUp(s contract.State) (up, sshUp, total int) {
 	return hostsUp(power.PowerGroupStatuses(sf.Inv, SnapshotOf(s).Hosts))
 }
 
+// k3sNodesDown counts the k3s nodes (r0/r1/r2, the cluster role) that answer
+// neither probe in this request's snapshot.
+func (sf *Surface) k3sNodesDown(s contract.State) int {
+	up, _, total := hostsUp(power.K3sNodeStatuses(sf.Inv, SnapshotOf(s).Hosts))
+	return total - up
+}
+
 // everyFHostUp counts every f-host (f0-f3, power.EveryFHostStatuses): the set
 // `power all` acts on.
 //
