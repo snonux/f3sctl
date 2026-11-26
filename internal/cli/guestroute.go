@@ -76,5 +76,29 @@ func routeGuestStart(ctx context.Context, cfg config.Config, args []string, flag
 	}
 	fmt.Fprintln(stderr, "f3sctl: no f3sctl SSH key here to start the k3s guests with; "+
 		"waking through the API")
-	return true, runRemote(ctx, cfg, args, flags, stdout, stderr)
+	if err := runRemote(ctx, cfg, args, flags, stdout, stderr); err != nil {
+		// Before the guests stopped autostarting, this wake ran locally and
+		// needed no API; say how to still wake the rack while it is down.
+		return true, fmt.Errorf("%w (if the API is unreachable, `f3sctl power hosts on` "+
+			"wakes the hosts from here without their k3s guests)", err)
+	}
+	return true, nil
+}
+
+// guestStartRefusal is runPower's error for a guest start with no readable
+// f3sctl SSH key. It names the way out that fits how the command got here:
+// under --local, dropping it; otherwise (no API configured, so
+// routeGuestStart left it local) configuring the API. A wake also gets
+// `power hosts on`, which needs no key; `power vms on` does not, since waking
+// the hosts without their guests is no way to start the guests.
+func guestStartRefusal(idErr error, local, vmStart bool) error {
+	way := "Configure the API (api_url or F3SCTL_URL, and a key in F3SCTL_KEY or api_key_file) to go through it"
+	if local {
+		way = "Drop --local to go through the API"
+	}
+	if !vmStart {
+		way += ", or run `f3sctl power hosts on` to wake the hosts without their guests"
+	}
+	return fmt.Errorf("cannot start the k3s guests from here: %w.\n"+
+		"The f3sctl key is pinned to pi0/pi1. %s", idErr, way)
 }

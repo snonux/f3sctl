@@ -233,9 +233,7 @@ func runPower(ctx context.Context, cfg config.Config, args []string, local bool,
 	// minutes. `power hosts on` needs no key: it is the way to wake from here.
 	if startsGuests(cfg, append([]string{"power"}, args...)) {
 		if _, idErr := cfg.ResolveSSHIdentity(); idErr != nil {
-			return fmt.Errorf("cannot start the k3s guests from here: %w.\n"+
-				"The f3sctl key is pinned to pi0/pi1. Drop --local to go through the API, "+
-				"or run `f3sctl power hosts on` to wake the hosts without their guests", idErr)
+			return guestStartRefusal(idErr, local, isVMStart(append([]string{"power"}, args...)))
 		}
 	}
 

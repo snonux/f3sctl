@@ -294,3 +294,26 @@ func TestUntilHostsUpRetriesAFailedStart(t *testing.T) {
 		t.Errorf("log does not show the retry:\n%s", log.String())
 	}
 }
+
+// TestUntilHostsUpLogsARepeatedFailureOnce: a host failing the same way every
+// round is logged once, not once per poll for the whole budget.
+func TestUntilHostsUpLogsARepeatedFailureOnce(t *testing.T) {
+	eng, _ := vmTestEngine(t, "f0")
+	h, _ := eng.cfg.Inventory.ByName("f0")
+	var tries int
+	act := func(context.Context, io.Writer, inventory.Host) error {
+		tries++
+		if tries < 5 {
+			return errors.New("doas: operation not permitted")
+		}
+		return nil
+	}
+
+	var log bytes.Buffer
+	if pending := eng.untilHostsUp(context.Background(), &log, []inventory.Host{h}, act, nil); pending != nil {
+		t.Fatalf("pending = %v, want f0 done", pending)
+	}
+	if n := strings.Count(log.String(), "retrying"); n != 1 {
+		t.Errorf("logged %d retries for 4 identical failures, want 1:\n%s", n, log.String())
+	}
+}

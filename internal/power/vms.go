@@ -98,9 +98,12 @@ func (e *Engine) startVM(ctx context.Context, log io.Writer, h inventory.Host) e
 // sshd, not ping: the guest start runs over SSH, and an sshd that answers is
 // the "finished booting" signal the rest of the package uses too.
 //
-// A failed act is logged and retried next round rather than giving up: the
-// first vm-start can race the host's own boot (vmm.ko not loaded yet, the
-// zpool still importing), and the caller bounds the whole wait with ctx.
+// A failed act is retried next round rather than giving up: the first
+// vm-start can race the host's own boot (vmm.ko not loaded yet, the zpool
+// still importing), and the caller bounds the whole wait with ctx. It is
+// logged only when a host's error changes, so a host that fails the same way
+// for the whole budget (a missing doas rule, say) costs one log line, not one
+// every vmPollInterval.
 //
 // When rewake is not nil, it is called every hostRewake while any host is
 // still silent. Hosts that answer but whose act failed do not trigger it:
@@ -110,9 +113,10 @@ func (e *Engine) untilHostsUp(ctx context.Context, log io.Writer, hosts []invent
 
 	pending := append([]inventory.Host(nil), hosts...)
 	lastRewake := time.Now()
+	logged := map[string]string{}
 	for {
 		var silent []inventory.Host
-		pending, silent = e.hostsUpRound(ctx, log, pending, act)
+		pending, silent = e.hostsUpRound(ctx, log, pending, act, logged)
 		if len(pending) == 0 {
 			return nil
 		}
@@ -127,9 +131,11 @@ func (e *Engine) untilHostsUp(ctx context.Context, log io.Writer, hosts []invent
 }
 
 // hostsUpRound is one round of untilHostsUp: it returns the hosts still
-// pending after it, and which of those did not answer at all.
+// pending after it, and which of those did not answer at all. logged holds
+// the last act error logged per host, so a repeat is not logged again.
 func (e *Engine) hostsUpRound(ctx context.Context, log io.Writer, hosts []inventory.Host,
-	act func(context.Context, io.Writer, inventory.Host) error) (pending, silent []inventory.Host) {
+	act func(context.Context, io.Writer, inventory.Host) error,
+	logged map[string]string) (pending, silent []inventory.Host) {
 
 	for _, h := range hosts {
 		if ctx.Err() != nil {
@@ -143,8 +149,9 @@ func (e *Engine) hostsUpRound(ctx context.Context, log io.Writer, hosts []invent
 		}
 		if act != nil {
 			if err := act(ctx, log, h); err != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && logged[h.Name] != err.Error() {
 					fmt.Fprintf(log, "  ! %s: %v; retrying\n", h.Name, err)
+					logged[h.Name] = err.Error()
 				}
 				pending = append(pending, h)
 				continue

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -83,5 +84,56 @@ func TestPowerHostsOnNeedsNoKey(t *testing.T) {
 	}
 	if got := shelly.SetCalls(); len(got) != 1 || !got[0] {
 		t.Errorf("Switch.Set calls = %v, want the fans switched on", got)
+	}
+}
+
+// TestGuestStartRefusalNamesTheFittingWayOut: --local is told to drop it,
+// a run with no API is told to configure one, and `power vms on` is never
+// pointed at `power hosts on`, which cannot start a guest.
+func TestGuestStartRefusalNamesTheFittingWayOut(t *testing.T) {
+	idErr := errors.New("no readable SSH identity")
+	for _, tc := range []struct {
+		name           string
+		local, vmStart bool
+		want, notWant  []string
+	}{
+		{"--local wake", true, false, []string{"Drop --local", "power hosts on"}, []string{"Configure the API"}},
+		{"wake with no API", false, false, []string{"Configure the API", "power hosts on"}, []string{"Drop --local"}},
+		{"--local vms on", true, true, []string{"Drop --local"}, []string{"power hosts on"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := guestStartRefusal(idErr, tc.local, tc.vmStart).Error()
+			for _, w := range tc.want {
+				if !strings.Contains(msg, w) {
+					t.Errorf("%q does not mention %q", msg, w)
+				}
+			}
+			for _, w := range tc.notWant {
+				if strings.Contains(msg, w) {
+					t.Errorf("%q mentions %q", msg, w)
+				}
+			}
+		})
+	}
+}
+
+// TestKeylessWakeWithoutAnAPIIsRefusedLocally: no key and no API, so the
+// wake cannot be routed anywhere; it is refused before the fans or a packet.
+func TestKeylessWakeWithoutAnAPIIsRefusedLocally(t *testing.T) {
+	t.Setenv("F3SCTL_URL", "")
+	t.Setenv("F3SCTL_KEY", "")
+	shelly := powertest.NewFakeShelly(t, false)
+	cfg := powerConfig(t, shelly)
+	cfg.SSHIdentity = configWithIdentity(t, false).SSHIdentity
+	cfg.APIURL = ""
+
+	var out, errBuf bytes.Buffer
+	err := run(context.Background(), cfg, []string{"power", "on"}, &out, &errBuf, nil, false,
+		runSeams{liveHosts: hostsUp().hosts, interfaceAddrs: onLANOf(cfg.Inventory.Broadcast)})
+	if err == nil || !strings.Contains(err.Error(), "Configure the API") {
+		t.Fatalf("err = %v, want the keyless refusal naming the API", err)
+	}
+	if got := shelly.SetCalls(); len(got) != 0 {
+		t.Errorf("Switch.Set calls = %v, want none", got)
 	}
 }
