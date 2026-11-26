@@ -196,9 +196,9 @@ func dispatchLocal(ctx context.Context, cfg config.Config, args []string, flags 
 	return fmt.Errorf("unknown command %q", args[0])
 }
 
-// runPower performs a power command locally. local is --local (or RunLocal):
-// it keeps the Gogios mute on the SSH verb even without a readable key,
-// rather than letting gatewaySwitchFor route it through the API.
+// runPower performs a power command locally. local is --local (or RunLocal);
+// it only shapes the wording of a refusal (guestStartRefusal), since every
+// command here that needs the pinned SSH key refuses without one.
 func runPower(ctx context.Context, cfg config.Config, args []string, local bool,
 	stdout, stderr io.Writer, reporter power.Reporter) error {
 
@@ -242,12 +242,6 @@ func runPower(ctx context.Context, cfg config.Config, args []string, local bool,
 		return err
 	}
 	eng.WithReporter(reporter)
-	// The wake's closing un-mute needs the key pinned to pi0/pi1. Every power
-	// command that mutes or un-mutes now also needs that key for its own SSH
-	// (shutdowns, and the k3s guest start above), so by here a key is
-	// readable and this keeps the SSH verb; the API route it can pick is a
-	// leftover from when a keyless wake ran locally (see gatewaySwitchFor).
-	eng.WithGatewaySwitch(gatewaySwitchFor(cfg, local))
 	return act(ctx, eng, stdout)
 }
 

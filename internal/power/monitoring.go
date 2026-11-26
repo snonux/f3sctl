@@ -69,25 +69,6 @@ func (e *Engine) monitorBackend() gogiosMonitor {
 	return e.newMonitor()
 }
 
-// WithGatewaySwitch makes mute and un-mute reach the gateways through s
-// instead of this process's SSH key; nil restores the SSH verb. The CLI
-// installs the API route when no key is readable locally -- see
-// gogios.GatewaySwitch.
-//
-// When the Engine already holds a *gogios.Monitor (New wires one), the switch
-// is installed on that monitor, keeping everything else it was built with.
-// Otherwise -- a hand-built Engine, or a test's fake monitor, which has no
-// switch to set -- it installs a fresh gogios.Monitor built exactly as New
-// builds one.
-func (e *Engine) WithGatewaySwitch(s gogios.GatewaySwitch) *Engine {
-	if m, ok := e.monitor.(*gogios.Monitor); ok {
-		m.WithSwitch(s)
-		return e
-	}
-	e.monitor = e.newMonitor().WithSwitch(s)
-	return e
-}
-
 // MuteGogios creates the marker that suppresses Gogios alerting on both
 // gateways. Delegates to the monitor; see gogios.Monitor.Mute.
 func (e *Engine) MuteGogios(ctx context.Context, log io.Writer) error {

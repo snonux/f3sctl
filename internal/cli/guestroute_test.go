@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +137,71 @@ func TestKeylessWakeWithoutAnAPIIsRefusedLocally(t *testing.T) {
 	}
 	if got := shelly.SetCalls(); len(got) != 0 {
 		t.Errorf("Switch.Set calls = %v, want none", got)
+	}
+}
+
+// configWithIdentity returns a config whose only SSH identity candidate is
+// either a real readable file or a path that does not exist.
+func configWithIdentity(t *testing.T, readable bool) config.Config {
+	t.Helper()
+	cfg := config.Default()
+	p := filepath.Join(t.TempDir(), "id_ed25519")
+	if readable {
+		if err := os.WriteFile(p, []byte("key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.SSHIdentity = []string{p}
+	return cfg
+}
+
+// keylessLaptopConfig is powerConfig with no readable SSH identity and the API
+// configured at url -- a laptop, which holds no f3sctl key.
+func keylessLaptopConfig(t *testing.T, url string) config.Config {
+	t.Helper()
+	cfg := powerConfig(t, powertest.NewFakeShelly(t, false))
+	cfg.SSHIdentity = configWithIdentity(t, false).SSHIdentity
+	t.Setenv("F3SCTL_URL", url)
+	t.Setenv("F3SCTL_KEY", "secret")
+	return cfg
+}
+
+// TestPowerAllOnWithoutAKeyGoesThroughTheAPI: a `power all on` with no
+// readable SSH key here does not wake locally: starting the k3s guests needs
+// the key, so the whole wake goes through the API (routeGuestStart), and
+// nothing is sent from here.
+func TestPowerAllOnWithoutAKeyGoesThroughTheAPI(t *testing.T) {
+	srv, hits := countingAPI(t)
+	cfg := keylessLaptopConfig(t, srv.URL)
+
+	out, stderr, err := runCLI(t, cfg, hostsUp(), "power", "all", "on")
+	if !strings.Contains(stderr, "waking through the API") || hits.Load() == 0 {
+		t.Errorf("stderr = %q, API hits = %d; want the wake routed through the API", stderr, hits.Load())
+	}
+	if err == nil || !strings.Contains(err.Error(), "power hosts on") {
+		t.Errorf("err = %v, want the failed API detour to name `power hosts on`", err)
+	}
+	if strings.Contains(out, "magic packet") {
+		t.Errorf("output = %q, want no local wake", out)
+	}
+}
+
+// TestPowerAllOnLocalWithoutAKeyIsRefused: --local keeps the API out of the
+// path, so the same wake is refused on the missing key, before any fan or
+// packet, and the API is never asked.
+func TestPowerAllOnLocalWithoutAKeyIsRefused(t *testing.T) {
+	srv, hits := countingAPI(t)
+	cfg := keylessLaptopConfig(t, srv.URL)
+
+	out, _, err := runCLI(t, cfg, hostsUp(), "--local", "power", "all", "on")
+	if err == nil || !strings.Contains(err.Error(), "cannot start the k3s guests from here") ||
+		!strings.Contains(err.Error(), "power hosts on") {
+		t.Fatalf("err = %v, want the keyless guest start refused, naming `power hosts on`", err)
+	}
+	if strings.Contains(out, "magic packet") {
+		t.Errorf("output = %q, want the refusal before any packet", out)
+	}
+	if hits.Load() != 0 {
+		t.Errorf("API hits = %d, want the API untouched under --local", hits.Load())
 	}
 }

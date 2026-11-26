@@ -17,9 +17,9 @@ package gogios
 // The transport is the allowlisted-agent-verb SSH call power's shutdown and
 // zusb paths make, narrowed to the one method this concern uses (GatewayVerb,
 // below) so a fake standing in for the transport does not have to satisfy
-// power's whole PowerBackend. Mute and un-mute can instead go through a
-// GatewaySwitch (the pi0/pi1 API) when this process holds no key the gateways
-// accept -- a local wake from a laptop. The cluster wait asks a NodeProbe
+// power's whole PowerBackend. Every caller holds the key the gateways accept
+// (pi0/pi1, or the API's job child there): a command that mutes or un-mutes
+// refuses, or goes through the API, where the key is missing. The cluster wait asks a NodeProbe
 // which nodes are down rather than reaching back into power.Engine, so the
 // Monitor is testable without an Engine at all.
 
@@ -49,28 +49,6 @@ type GatewayVerb interface {
 // UnmuteGogios waits for the k3s nodes: in production an adapter over
 // power.Engine.Probe that lists the hosts answering neither ping nor SSH.
 type NodeProbe func(ctx context.Context, hosts []inventory.Host) (down []string)
-
-// GatewaySwitch sets or clears the Gogios mute on every gateway by some route
-// other than this process's own SSH key -- in production, the pi0/pi1 HTTP
-// API, which reaches the gateways with the key that is pinned to those two
-// hosts.
-//
-// It exists because the wake path runs where the magic packet can be sent
-// (any LAN host, e.g. a laptop) but the gateways only accept the restricted
-// f3sctl key from pi0/pi1 (README "Security model"). Without it a local
-// "power on" from a laptop woke the rack and then failed to un-mute with "no
-// readable SSH identity", while "monitoring unmute" -- routed through the API
-// -- worked moments later (task 5l2). Neither this package nor power may
-// depend on the API client (the client depends on both), so the CLI's
-// composition root supplies the implementation and power's
-// Engine.WithGatewaySwitch installs it (Monitor.WithSwitch).
-//
-// SetMute returns an error naming the gateways left in the wrong state, in
-// the same "could not gogios-<verb> Gogios on: [...]" shape eachGateway uses,
-// and logs one line per gateway like eachGateway does.
-type GatewaySwitch interface {
-	SetMute(ctx context.Context, log io.Writer, mute bool) error
-}
 
 // Monitor mutes, un-mutes and reports the Gogios alerting state on the
 // OpenBSD gateways, and waits for the k3s nodes before un-muting at the end
@@ -111,11 +89,6 @@ type Monitor struct {
 	// and rewakeGap.
 	poll        time.Duration
 	rewakeEvery time.Duration
-	// via, when set, replaces the per-gateway SSH verb for mute and un-mute
-	// (not for Status, which only the API server and a --local run on a Pi
-	// call -- both hold the key). Nil means the SSH verb, which is right
-	// wherever the pinned key is readable. See GatewaySwitch.
-	via GatewaySwitch
 }
 
 // clusterPollInterval is how often waitForCluster re-probes r0/r1/r2.
@@ -154,14 +127,6 @@ func NewMonitor(cfg config.Config, verb GatewayVerb, probe NodeProbe) *Monitor {
 	}
 }
 
-// WithSwitch makes mute and un-mute reach the gateways through s instead of
-// the SSH verb; nil restores the SSH verb. It returns m for chaining. See
-// GatewaySwitch.
-func (m *Monitor) WithSwitch(s GatewaySwitch) *Monitor {
-	m.via = s
-	return m
-}
-
 // Mute creates the marker that suppresses the Gogios checks derived from the
 // cluster's own Prometheus, on both OpenBSD gateways.
 //
@@ -170,15 +135,8 @@ func (m *Monitor) Mute(ctx context.Context, log io.Writer) error {
 	return m.setMute(ctx, log, true)
 }
 
-// setMute is the one place mute and un-mute pick their transport: the
-// GatewaySwitch when one is installed, otherwise the allowlisted SSH verb on
-// each gateway. An inventory without gateways has nothing to mute, so the
-// switch is not consulted either -- the same no-op eachGateway makes of an
-// empty list, rather than an API round trip about gateways nobody listed.
+// setMute runs the allowlisted SSH verb for mute or un-mute on each gateway.
 func (m *Monitor) setMute(ctx context.Context, log io.Writer, mute bool) error {
-	if m.via != nil && len(m.gateways) > 0 {
-		return m.via.SetMute(ctx, log, mute)
-	}
 	if mute {
 		return m.eachGateway(ctx, log, "gogios-mute", "muted")
 	}
@@ -279,12 +237,6 @@ func (m *Monitor) UnmuteGogios(ctx context.Context, log io.Writer, rewake func()
 	if waitErr != nil && ctx.Err() != nil {
 		fmt.Fprintf(log, "  %v\n", waitErr)
 		fmt.Fprintf(log, "  Leaving Gogios muted. Clear it by hand once the nodes are up:\n")
-		if m.via != nil {
-			// No local key to SSH with; the same route the wake would have
-			// used is the one to suggest.
-			fmt.Fprintln(log, "    f3sctl monitoring unmute")
-			return fmt.Errorf("%w: %w", ErrWaitAbandoned, waitErr)
-		}
 		for _, gw := range m.gateways {
 			fmt.Fprintf(log, "    ssh -p %d %s@%s gogios-unmute\n", gw.SSHPort, gw.SSHUser, gw.IP)
 		}
@@ -300,10 +252,8 @@ func (m *Monitor) UnmuteGogios(ctx context.Context, log io.Writer, rewake func()
 	case waitErr != nil && unmuteErr != nil:
 		// One line, like every other error this package returns; wrapping
 		// both keeps errors.Is(err, ErrClusterIncomplete) working for
-		// power.Engine's wake and lets a caller match whatever the un-mute
-		// error itself wraps. Only the GatewaySwitch (API) route's error
-		// wraps anything: the SSH route's eachGateway builds a fresh error
-		// naming the failed gateways, so there is nothing further to match.
+		// power.Engine's wake. eachGateway builds a fresh error naming the
+		// failed gateways, so there is nothing further in it to match.
 		return fmt.Errorf("%w; %w", waitErr, unmuteErr)
 	case waitErr != nil:
 		return waitErr

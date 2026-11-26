@@ -294,8 +294,7 @@ func TestMonitorUnmuteGogiosLeavesTheMarkerWhenTheWakeIsCancelled(t *testing.T) 
 // The SSH route's eachGateway reports the failed gateways in a fresh error
 // that does not wrap the per-gateway cause, so context.Canceled is not in
 // this error's chain; power.Engine's wake adds ctx.Err() itself (see
-// wakeUnmuteError). Only the GatewaySwitch route's error wraps its cause
-// (TestMonitorUnmuteGogiosTimeoutKeepsTheSwitchErrorMatchable).
+// wakeUnmuteError).
 func TestMonitorUnmuteGogiosCancelledDuringTheUnmute(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -420,3 +419,6 @@ func TestAnyMutedKeysOnAnyRatherThanAll(t *testing.T) {
 		t.Error("AnyMuted with an errored gateway = true, want false: an unknown state is not muted")
 	}
 }
+
+// allNodesUp is a probe on which every node answers.
+func allNodesUp(context.Context, []inventory.Host) []string { return nil }

@@ -80,58 +80,6 @@ func abandonOnCancel(ctx context.Context, _ io.Writer, _ func()) error {
 	return fmt.Errorf("%w: %w", gogios.ErrWaitAbandoned, ctx.Err())
 }
 
-// countingSwitch is a gogios.GatewaySwitch that counts its SetMute calls.
-type countingSwitch struct {
-	mu    sync.Mutex
-	calls int
-}
-
-func (s *countingSwitch) SetMute(context.Context, io.Writer, bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.calls++
-	return nil
-}
-
-func (s *countingSwitch) count() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.calls
-}
-
-// WithGatewaySwitch works on a hand-built Engine (no monitor yet): mute and
-// un-mute then go through the switch, not the SSH verb, and nil restores the
-// verb.
-func TestEngineWithGatewaySwitchInstallsAndClears(t *testing.T) {
-	var cfg config.Config
-	cfg.Inventory.Hosts = []inventory.Host{{Name: "blowfish", Role: inventory.RoleGateway}}
-	verb := &fakePower{}
-	e := &Engine{cfg: cfg, power: verb}
-	sw := &countingSwitch{}
-
-	e.WithGatewaySwitch(sw)
-	if err := e.UnmuteNow(context.Background(), io.Discard); err != nil {
-		t.Fatalf("UnmuteNow: %v", err)
-	}
-	if got := sw.count(); got != 1 {
-		t.Errorf("switch calls = %d, want one", got)
-	}
-	if got := verb.verbCalls(); len(got) != 0 {
-		t.Errorf("SSH verb calls = %v, want none while a switch is installed", got)
-	}
-
-	e.WithGatewaySwitch(nil)
-	if err := e.UnmuteNow(context.Background(), io.Discard); err != nil {
-		t.Fatalf("UnmuteNow: %v", err)
-	}
-	if got := sw.count(); got != 1 {
-		t.Errorf("switch calls = %d after WithGatewaySwitch(nil), want still one", got)
-	}
-	if got := verb.verbCalls(); len(got) != 1 || got[0] != "gogios-unmute:blowfish" {
-		t.Errorf("SSH verb calls = %v, want the un-mute back on the SSH verb", got)
-	}
-}
-
 // gatewayAndNode is a config with one gateway and one k3s node, and an
 // un-mute budget that has already run out, so UnmuteGogios answers at once.
 func gatewayAndNode() config.Config {
@@ -144,49 +92,6 @@ func gatewayAndNode() config.Config {
 	return cfg
 }
 
-// WithGatewaySwitch on an Engine that already holds a *gogios.Monitor sets the
-// switch on that monitor rather than replacing it, so whatever it was built
-// with (here its own verb and probe) survives; nil then clears only the
-// switch.
-func TestEngineWithGatewaySwitchKeepsAnInstalledMonitor(t *testing.T) {
-	cfg := gatewayAndNode()
-	ownVerb := &fakePower{}
-	probed := 0
-	ownProbe := func(_ context.Context, hosts []inventory.Host) []string {
-		probed++
-		return []string{hosts[0].Name}
-	}
-	engineVerb := &fakePower{}
-	e := &Engine{
-		cfg:   cfg,
-		power: engineVerb,
-		isUp:  func(context.Context, string) (up, known bool) { return true, true },
-		probe: noSSH{},
-	}
-	e.monitor = gogios.NewMonitor(cfg, ownVerb, ownProbe)
-	sw := &countingSwitch{}
-
-	e.WithGatewaySwitch(sw)
-	err := e.UnmuteGogios(context.Background(), io.Discard, nil)
-	if probed == 0 || !errors.Is(err, gogios.ErrClusterIncomplete) {
-		t.Fatalf("UnmuteGogios err = %v after %d probes, want the installed monitor's own probe (r0 down)", err, probed)
-	}
-	if got := sw.count(); got != 1 {
-		t.Errorf("switch calls = %d, want the un-mute through the switch", got)
-	}
-
-	e.WithGatewaySwitch(nil)
-	if err := e.UnmuteNow(context.Background(), io.Discard); err != nil {
-		t.Fatalf("UnmuteNow: %v", err)
-	}
-	if got := ownVerb.verbCalls(); len(got) != 1 || got[0] != "gogios-unmute:blowfish" {
-		t.Errorf("installed monitor's verb calls = %v, want the un-mute back on its own SSH verb", got)
-	}
-	if got := engineVerb.verbCalls(); len(got) != 0 {
-		t.Errorf("engine verb calls = %v, want none: the installed monitor was kept", got)
-	}
-}
-
 // New wires a real gogios.Monitor that waits on the Engine's own probing
 // (downNodes over Probe): with r0 silent, the wake's un-mute reports it.
 func TestNewWiresTheMonitorToTheEnginesProbe(t *testing.T) {
@@ -196,15 +101,18 @@ func TestNewWiresTheMonitorToTheEnginesProbe(t *testing.T) {
 	}
 	e.isUp = func(_ context.Context, ip string) (up, known bool) { return ip != "192.0.2.10", true }
 	e.probe = noSSH{}
-	sw := &countingSwitch{} // keeps the un-mute off real SSH
-	e.WithGatewaySwitch(sw)
+	// A fake transport keeps the un-mute off real SSH; the monitor is rebuilt
+	// over it exactly as New builds one, so the probe wiring is New's own.
+	pw := &fakePower{}
+	e.power = pw
+	e.monitor = e.newMonitor()
 
 	err = e.UnmuteGogios(context.Background(), io.Discard, nil)
 	if !errors.Is(err, gogios.ErrClusterIncomplete) || !strings.HasSuffix(err.Error(), ": r0") {
 		t.Fatalf("UnmuteGogios err = %v, want ErrClusterIncomplete naming r0", err)
 	}
-	if got := sw.count(); got != 1 {
-		t.Errorf("switch calls = %d, want the un-mute anyway", got)
+	if got := pw.verbCalls(); len(got) != 1 || got[0] != "gogios-unmute:blowfish" {
+		t.Errorf("verb calls = %v, want the un-mute anyway", got)
 	}
 }
 
