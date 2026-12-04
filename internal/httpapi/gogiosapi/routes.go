@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // Routes is this surface's complete slice of the API: the /monitoring

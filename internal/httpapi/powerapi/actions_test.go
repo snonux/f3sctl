@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // echoActions is a contract.ActionRenderer that renders an action for exactly

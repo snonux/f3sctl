@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power/infra"
-	"github.com/snonux/f3sctl/internal/status"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power/infra"
+	"git.buetow.org/f3sctl/internal/status"
 )
 
 // HostStatus is one host's observed state. The type lives in the leaf

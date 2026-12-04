@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // TestRouteTablesAreUnambiguous pins that the served route table has unique

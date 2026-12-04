@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // This file is the first test coverage for package config, which was at 0%.

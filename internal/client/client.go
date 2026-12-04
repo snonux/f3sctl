@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // Client talks to one f3sctl API endpoint.

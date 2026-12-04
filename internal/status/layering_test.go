@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/snonux/f3sctl"
+const modulePath = "git.buetow.org/f3sctl"
 
 // TestConsumersDoNotImportTheEngine pins the reason this package exists: the
 // packages that only show or transport a status must not reach

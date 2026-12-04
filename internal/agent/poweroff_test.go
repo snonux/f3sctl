@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // writeConfigFile writes a minimal JSON config setting only

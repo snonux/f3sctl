@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // TestJobWaitTimeoutAtLeastUnmuteTimeoutPlusBuffer is the regression test for

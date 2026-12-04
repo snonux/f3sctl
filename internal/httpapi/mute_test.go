@@ -10,10 +10,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // gatewayRecorder is a fake gogiosapi.Monitor over scripted gateway states:

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // This file is the direct coverage of the Gogios mute concern, which before

@@ -6,7 +6,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // carpQuiesceVerb is the agent verb that stops a host's CARP failover

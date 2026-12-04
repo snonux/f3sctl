@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // This file is the k3s-guest half of a wake. The k3s hosts f0/f1/f2 no longer

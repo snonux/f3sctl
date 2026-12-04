@@ -1,4 +1,4 @@
-module github.com/snonux/f3sctl
+module git.buetow.org/f3sctl
 
 go 1.25
 

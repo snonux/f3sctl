@@ -3,7 +3,7 @@ package contract
 import (
 	"maps"
 
-	"github.com/snonux/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/coordination"
 )
 
 // State is a snapshot of the world, taken once per request before anything is

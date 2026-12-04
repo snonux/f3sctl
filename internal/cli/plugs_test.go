@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power"
-	"github.com/snonux/f3sctl/internal/powertest"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/powertest"
 )
 
 // fakePlugEngine is a plugEngine that records every call by method name, so a

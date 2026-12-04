@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // On wakes the k3s bhyve hosts f0/f1/f2 and starts their k3s guests.

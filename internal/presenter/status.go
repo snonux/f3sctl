@@ -16,7 +16,7 @@ import (
 	"io"
 	"text/tabwriter"
 
-	"github.com/snonux/f3sctl/internal/status"
+	"git.buetow.org/f3sctl/internal/status"
 )
 
 // Options controls the parts of the table that are not implied by the probe

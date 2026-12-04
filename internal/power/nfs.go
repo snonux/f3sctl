@@ -6,7 +6,7 @@ import (
 	"io"
 	"slices"
 
-	"github.com/snonux/f3sctl/internal/power/infra"
+	"git.buetow.org/f3sctl/internal/power/infra"
 )
 
 // checkLocalNFS unmounts every NFS filesystem mounted on the machine f3sctl is

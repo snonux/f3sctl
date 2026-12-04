@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/status"
+	"git.buetow.org/f3sctl/internal/status"
 )
 
 // TestDescribeSeparatesOffFromUnmeasured pins that the status table does not

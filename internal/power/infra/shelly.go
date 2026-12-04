@@ -29,7 +29,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/util"
+	"git.buetow.org/f3sctl/internal/util"
 )
 
 // ShellyClient talks to one rack-fan Shelly plug over its authenticated HTTP

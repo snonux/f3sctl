@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/powertest"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/powertest"
 )
 
 // TestShutdownWorstCaseAtDefaults pins ShutdownWorstCase's formula against the

@@ -33,8 +33,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/atomicfile"
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/atomicfile"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // maxReportBytes caps how much of the Gogios response body is read. The

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // zusbPreflight exports the removable zusb backup pool from whichever host

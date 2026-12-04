@@ -3,8 +3,8 @@ package powerapi
 import (
 	"context"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // Snapshot is the fleet state this surface judges every power and plug

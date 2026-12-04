@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 
 	"bytes"
 	"encoding/json"

@@ -14,9 +14,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal"
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 const usage = `f3sctl - control the f3s homelab

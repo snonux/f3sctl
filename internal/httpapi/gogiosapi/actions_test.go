@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // echoActions is a contract.ActionRenderer that renders one action per name

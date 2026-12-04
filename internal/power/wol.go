@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // magicPacket builds the Wake-on-LAN payload for mac: six 0xFF bytes followed

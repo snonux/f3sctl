@@ -22,8 +22,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // Surface is the Gogios REST surface, bound to the collaborators its handlers

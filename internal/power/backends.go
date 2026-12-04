@@ -3,7 +3,7 @@ package power
 import (
 	"context"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // This file collects the interfaces Engine's policy methods (Off, On,

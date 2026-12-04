@@ -12,9 +12,9 @@
 package jobcoord
 
 import (
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // ManagerFor returns the job Manager for cfg.StateDir, with the staleness

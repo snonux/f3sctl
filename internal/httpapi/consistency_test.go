@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/client"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/client"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // This file is sy0's single-source-of-truth guard: it walks the real route

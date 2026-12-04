@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // TestNewThreadsCfgThrough is the regression coverage for mz0: gy0 added a

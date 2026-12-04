@@ -19,11 +19,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/snonux/f3sctl/internal/agent"
-	"github.com/snonux/f3sctl/internal/cli"
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/httpapi"
-	"github.com/snonux/f3sctl/internal/jobrun"
+	"git.buetow.org/f3sctl/internal/agent"
+	"git.buetow.org/f3sctl/internal/cli"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/httpapi"
+	"git.buetow.org/f3sctl/internal/jobrun"
 )
 
 func main() {

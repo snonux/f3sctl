@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // runMonitoring reads or changes the Gogios mute on both gateways.

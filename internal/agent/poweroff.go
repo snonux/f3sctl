@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // guestPollInterval is the default value of pollInterval, how often we

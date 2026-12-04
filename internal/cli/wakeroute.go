@@ -7,7 +7,7 @@ import (
 	"io"
 	"net"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // interfaceAddrsFunc lists this machine's interface addresses. net.InterfaceAddrs

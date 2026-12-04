@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/gogios"
 )
 
 // runGogios dispatches a `gogios` command against the remote API. args has

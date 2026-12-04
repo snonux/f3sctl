@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // TestRouterHrefBuildsUnderBase pins that every href is base + path, with the

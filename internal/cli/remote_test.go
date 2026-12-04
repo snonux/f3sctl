@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/client"
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/client"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // TestParseGlobalFlags is the table test the wy0 annotation asked for: before

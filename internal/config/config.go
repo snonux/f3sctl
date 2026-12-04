@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // DefaultPath is where the NetBSD/FreeBSD/OpenBSD packages install the

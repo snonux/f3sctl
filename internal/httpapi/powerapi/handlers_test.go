@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // fakePlug stands in for the rack-fan Shelly plug, recording every Switch.Set.

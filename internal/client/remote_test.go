@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // fakeAPI is a minimal stand-in for the httpapi server, wired just well enough

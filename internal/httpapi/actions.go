@@ -1,9 +1,9 @@
 package httpapi
 
 import (
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/gogiosapi"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/gogiosapi"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
 )
 
 // powerSurfaceFunc and gogiosSurfaceFunc construct a domain surface bound to

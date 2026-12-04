@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // providerFor returns the Fetch sf provides for need, failing the test when

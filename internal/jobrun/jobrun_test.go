@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/powertest"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/powertest"
 )
 
 // jobTestConfig points the AC plug at a fake Shelly and F3SCTL_JOB_DIR at a

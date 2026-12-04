@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/powertest"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/powertest"
 )
 
 // sshOnly is a ProbeBackend whose sshd answers for exactly the given

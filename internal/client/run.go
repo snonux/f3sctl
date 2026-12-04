@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/presenter"
-	"github.com/snonux/f3sctl/internal/status"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/presenter"
+	"git.buetow.org/f3sctl/internal/status"
 )
 
 // jobWaitBuffer is added on top of the server's worst-case UnmuteTimeout to

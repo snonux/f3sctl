@@ -3,8 +3,8 @@ package gogiosapi
 import (
 	"context"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // The request-scoped state this surface owns: the Gogios mute and the alert

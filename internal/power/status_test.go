@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/powertest"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/powertest"
 )
 
 // groupsInventory is an inventory whose standalone host is not called f3, so

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // The Siren entity vocabulary (Entity, Link, Action, Field) lives in

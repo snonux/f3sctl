@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // runner executes one allowlisted agent verb on a remote host.

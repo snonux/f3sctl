@@ -11,8 +11,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // gogiosMonitor is what Engine needs from the Gogios mute mechanism: the

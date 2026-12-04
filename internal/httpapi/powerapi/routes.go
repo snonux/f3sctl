@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // Routes is this surface's complete slice of the API: the two section

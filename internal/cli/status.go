@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/presenter"
+	"git.buetow.org/f3sctl/internal/presenter"
 )
 
 // printStatus renders the probe results as an aligned table.

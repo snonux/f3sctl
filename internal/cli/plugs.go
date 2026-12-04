@@ -17,11 +17,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/jobcoord"
-	"github.com/snonux/f3sctl/internal/power"
-	"github.com/snonux/f3sctl/internal/presenter"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/jobcoord"
+	"git.buetow.org/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/presenter"
 )
 
 // liveHostsFunc reports which f-hosts may still be drawing power, by name.

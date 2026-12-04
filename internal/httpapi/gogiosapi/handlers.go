@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // handleMonitoring renders whether Gogios alerting is muted, per gateway.

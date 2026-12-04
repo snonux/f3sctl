@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/atomicfile"
+	"git.buetow.org/f3sctl/internal/atomicfile"
 )
 
 // JobState is the lifecycle of an asynchronous power operation.

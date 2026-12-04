@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // Off shuts down the k3s bhyve hosts f0/f1/f2, and switches the rack fans off

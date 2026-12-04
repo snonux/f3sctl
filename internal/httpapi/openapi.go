@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // handleOpenAPI renders an OpenAPI 3.1 description generated from the same

@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/gogios"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/gogiosapi"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/gogiosapi"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // TestRenderingBeforeBuildPanics is the negative case of serverActions: a

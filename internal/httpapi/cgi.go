@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/util"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/util"
 )
 
 // maxBodyBytes caps how much of a request body is read. Every action here

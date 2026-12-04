@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // TestManagerForDerivesTheStalenessCeilingFromConfig pins the one thing the

@@ -19,11 +19,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/snonux/f3sctl/internal/cli"
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/jobcoord"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/cli"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/jobcoord"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // jobReporter persists progress from the running operation into job.json, so

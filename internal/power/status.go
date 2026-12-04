@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // ProbeAll returns the status of every host worth reporting: the f-hosts that

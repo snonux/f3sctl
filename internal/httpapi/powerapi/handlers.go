@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/snonux/f3sctl/internal/coordination"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/power"
+	"git.buetow.org/f3sctl/internal/coordination"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/power"
 )
 
 // handleStatus renders every host plus the fan state in one response, so a

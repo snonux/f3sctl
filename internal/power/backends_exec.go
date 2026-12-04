@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/inventory"
-	"github.com/snonux/f3sctl/internal/power/infra"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/power/infra"
 )
 
 // This file holds the adapters New wires the PowerBackend/ProbeBackend/

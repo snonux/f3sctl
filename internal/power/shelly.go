@@ -3,7 +3,7 @@ package power
 import (
 	"context"
 
-	"github.com/snonux/f3sctl/internal/status"
+	"git.buetow.org/f3sctl/internal/status"
 )
 
 // FansState is the rack-fan plug's reported state. Like HostStatus, it lives

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/client"
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/client"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // parseGlobalFlags pulls the flags that apply to any command out of args.

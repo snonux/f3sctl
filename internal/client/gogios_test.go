@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/gogios"
+	"git.buetow.org/f3sctl/internal/gogios"
 )
 
 // TestPrintGogiosOverviewRendersTheSummary pins the happy path: the subject

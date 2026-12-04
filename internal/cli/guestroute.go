@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/snonux/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/config"
 )
 
 // The k3s hosts f0/f1/f2 boot with their guest (r0/r1/r2) off, and f3sctl

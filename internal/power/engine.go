@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/snonux/f3sctl/internal/config"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // Engine performs power operations against the inventory in cfg.

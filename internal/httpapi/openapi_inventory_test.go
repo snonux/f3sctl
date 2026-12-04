@@ -3,7 +3,7 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // TestOpenAPIDocumentsForceForAnyInventory is the regression test for the

@@ -4,11 +4,11 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/snonux/f3sctl/internal"
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
-	"github.com/snonux/f3sctl/internal/httpapi/gogiosapi"
-	"github.com/snonux/f3sctl/internal/httpapi/powerapi"
-	"github.com/snonux/f3sctl/internal/inventory"
+	"git.buetow.org/f3sctl/internal"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/gogiosapi"
+	"git.buetow.org/f3sctl/internal/httpapi/powerapi"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // buildRoutes is the complete API surface, assembled out of its three owners:

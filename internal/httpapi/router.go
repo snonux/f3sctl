@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/snonux/f3sctl/internal/httpapi/contract"
+	"git.buetow.org/f3sctl/internal/httpapi/contract"
 )
 
 // Router owns the HTTP-facing side of the route registry: matching a request
