@@ -38,9 +38,9 @@ type Options struct {
 // followed by the rack-fan and f-host AC lines, onto out.
 //
 // fansErr / acErr, when non-nil, mean that plug's state could not be read at
-// all (network or auth failure): that is reported as "unknown", never as
-// "off", because an unreachable plug is not evidence of anything -- see
-// printFans / printAC.
+// all (network or auth failure, or a remote /status carrying no reading for
+// it): that is reported as "unknown", never as "off", because an unread plug
+// is not evidence of anything -- see printFans / printAC.
 func Status(out io.Writer, statuses []status.HostStatus, opts Options,
 	fans status.FansState, fansErr error, ac status.ACState, acErr error) error {
 	if err := printHosts(out, statuses, opts); err != nil {
@@ -93,9 +93,11 @@ func printFans(out io.Writer, fans status.FansState, err error) {
 // printFans. shelly2 is independent of power on/off; operators still need to
 // see its state in the same glance as the host table.
 //
-// An empty IP with no error means the status document never carried an ac
-// entity (older server, partial /status): that is unknown, never "off" — a
-// false "AC off" reading for a mains plug is actively dangerous.
+// An empty IP with no error is an incomplete reading, so it is unknown too,
+// never "off" — a false "AC off" reading for a mains plug is actively
+// dangerous. This is only a backstop: a /status with no ac entity at all
+// (older server, partial response) arrives as err from the remote client's
+// parseStatus.
 func printAC(out io.Writer, ac status.ACState, err error) {
 	if err != nil {
 		fmt.Fprintf(out, "f-host AC: unknown (%v)\n", err)

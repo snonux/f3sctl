@@ -66,6 +66,10 @@ type fakeAPI struct {
 	powerActions  []Action
 	statusActions []Action
 
+	// statusEntities is what GET /status carries besides its actions. Empty
+	// unless a test sets it: a /status with no hosts and neither plug.
+	statusEntities []Entity
+
 	mu        sync.Mutex
 	forceSent []string // the "force" form value on every POST /fans/off, in order
 	gets      []string // the path of every GET, in order
@@ -112,8 +116,9 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/fans/on" && r.Method == http.MethodPost && f.fansOn:
 		f.handleFansOn(w)
 	case r.URL.Path == "/status" && r.Method == http.MethodGet:
-		// No hosts, no fan entity: enough for showStatus to render.
-		writeEntity(w, Entity{Class: []string{"status"}, Actions: f.statusActions})
+		// No hosts and no plugs unless a test sets statusEntities: enough
+		// for showStatus to render.
+		writeEntity(w, Entity{Class: []string{"status"}, Entities: f.statusEntities, Actions: f.statusActions})
 	default:
 		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusNotFound)
 	}

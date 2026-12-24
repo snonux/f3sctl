@@ -620,9 +620,18 @@ func (c *Client) showStatus(ctx context.Context) error {
 	return nil
 }
 
+// errPlugNotReported is a plug's error when /status carries no reading for it:
+// no entity (an older server, a partial response), or one without a boolean
+// "on". It has to be an error rather than a zero FansState or ACState, whose
+// On is false: presenter.Status would print that as "off", claiming a
+// measurement nobody made. presenter.Status renders it as "unknown (not
+// reported)".
+var errPlugNotReported = errors.New("not reported")
+
 // parseStatus turns a /status entity into the presenter's inputs: one
 // status.HostStatus per host entity (in response order), plus the fan and AC
-// plug states.
+// plug states. A plug the response has no entity for comes back as
+// errPlugNotReported.
 //
 // This is where hz0 was fixed: the old code built its own table row here and
 // read only ping/ssh, never pingKnown, so an unmeasured host rendered as
@@ -631,6 +640,8 @@ func (c *Client) showStatus(ctx context.Context) error {
 // the remote client gets that check by construction rather than by
 // remembering to add it a second time.
 func parseStatus(e Entity) (statuses []status.HostStatus, fans status.FansState, fansErr error, ac status.ACState, acErr error) {
+	// Unknown until the plug's own entity says otherwise.
+	fansErr, acErr = errPlugNotReported, errPlugNotReported
 	for _, child := range e.Entities {
 		if hasClass(child, "fans") {
 			fans, fansErr = parseFans(child)
@@ -681,7 +692,8 @@ func parseHost(e Entity) (status.HostStatus, bool) {
 }
 
 // parseFans turns a "fans" entity into a status.FansState, or an error when
-// the server reported the plug as unreachable rather than a state -- see
+// it holds no state: the server's own when it reported the plug as
+// unreachable, errPlugNotReported when "on" is absent or not a boolean -- see
 // powerapi's fansEntity and presenter.Status.
 func parseFans(e Entity) (status.FansState, error) {
 	if msg, _ := e.Properties["error"].(string); msg != "" {
@@ -690,7 +702,10 @@ func parseFans(e Entity) (status.FansState, error) {
 		// this error as "unknown (<msg>)", never as a state.
 		return status.FansState{}, errors.New(msg)
 	}
-	on, _ := e.Properties["on"].(bool)
+	on, ok := e.Properties["on"].(bool)
+	if !ok {
+		return status.FansState{}, errPlugNotReported
+	}
 	ip, _ := e.Properties["ip"].(string)
 	return status.FansState{On: on, IP: ip}, nil
 }
@@ -701,7 +716,10 @@ func parseAC(e Entity) (status.ACState, error) {
 	if msg, _ := e.Properties["error"].(string); msg != "" {
 		return status.ACState{}, errors.New(msg)
 	}
-	on, _ := e.Properties["on"].(bool)
+	on, ok := e.Properties["on"].(bool)
+	if !ok {
+		return status.ACState{}, errPlugNotReported
+	}
 	ip, _ := e.Properties["ip"].(string)
 	return status.ACState{On: on, IP: ip}, nil
 }

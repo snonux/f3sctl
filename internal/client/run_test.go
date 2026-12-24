@@ -112,6 +112,56 @@ func TestParseFansReportsAnErrorPropertyAsAnError(t *testing.T) {
 	}
 }
 
+// TestRunStatusShowsAnUnreportedPlugAsUnknown is the regression test for bi5:
+// a plug /status gave no reading for -- no entity at all, or one whose "on" is
+// absent or not a boolean -- was printed as "off", the zero value it decoded
+// to. The rows with an explicit on=false are the negative half: that is a
+// reading, and it must still print as off, whatever the other plug says.
+func TestRunStatusShowsAnUnreportedPlugAsUnknown(t *testing.T) {
+	const notReported = "unknown (not reported)"
+	plug := func(class string, props map[string]any) Entity {
+		return Entity{Class: []string{class}, Properties: props}
+	}
+	for _, tc := range []struct {
+		name     string
+		entities []Entity
+		fans, ac string // what each plug's line says after its label
+	}{
+		{"no entities", nil, notReported, notReported},
+		{"ip only", []Entity{
+			plug("fans", map[string]any{"ip": "192.0.2.1"}),
+			plug("ac", map[string]any{"ip": "192.0.2.2"}),
+		}, notReported, notReported},
+		{"on is not a boolean", []Entity{
+			plug("fans", map[string]any{"on": nil, "ip": "192.0.2.1"}),
+			plug("ac", map[string]any{"on": "false", "ip": "192.0.2.2"}),
+		}, notReported, notReported},
+		{"unreachable", []Entity{
+			plug("fans", map[string]any{"on": false, "ip": "192.0.2.1", "error": "timeout"}),
+			plug("ac", map[string]any{"error": "timeout"}),
+		}, "unknown (timeout)", "unknown (timeout)"},
+		{"fans off, no ac", []Entity{
+			plug("fans", map[string]any{"on": false, "ip": "192.0.2.1"}),
+		}, "off (192.0.2.1)", notReported},
+		{"ac off, no fans", []Entity{
+			plug("ac", map[string]any{"on": false, "ip": "192.0.2.2"}),
+		}, notReported, "off (192.0.2.2)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newFakeAPI(t, "key")
+			api.statusEntities = tc.entities
+			c, out := newCapturingClient(t, api.srv.URL, "key")
+
+			if err := Run(context.Background(), c, []string{"fans", "status"}, false); err != nil {
+				t.Fatalf("Run(fans status): %v", err)
+			}
+			if want := "\nrack fans: " + tc.fans + "\nf-host AC: " + tc.ac + "\n"; !strings.HasSuffix(out.String(), want) {
+				t.Errorf("output = %q, want it to end with %q", out.String(), want)
+			}
+		})
+	}
+}
+
 // TestServerStaleCeilingReadsTheJobProperty pins how the accepted job's
 // advertised staleness ceiling is read: a decoded JSON number (float64) in
 // seconds, and zero -- "no opinion" -- when the property is absent, so an
