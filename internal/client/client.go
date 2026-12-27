@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // Client talks to one f3sctl API endpoint.
@@ -186,7 +187,8 @@ func (e Entity) Action(name string) (Action, bool) {
 // freshly built client talking to an older server is routine. When no action's
 // CLIVerb matches, legacyActionName recovers the pre-sy0 derivation (the
 // actionFor/actionName logic this file used to carry) and looks the result up
-// by Action.Name -- the one lookup docs/CLIENT.md actually documents.
+// by Action.Name -- the one lookup docs/CLIENT.md actually documents. Only
+// actions without a declared verb qualify for this fallback.
 //
 // Absent (both paths exhausted) still means what it always meant for Action:
 // either verb names nothing the server knows, or it names something currently
@@ -201,7 +203,9 @@ func (e Entity) ActionForVerb(verb string) (Action, bool) {
 		}
 	}
 	if name, ok := legacyActionName(verb); ok {
-		return e.Action(name)
+		if a, found := e.Action(name); found && a.CLIVerb == "" {
+			return a, true
+		}
 	}
 	return Action{}, false
 }
@@ -214,6 +218,10 @@ func (e Entity) ActionForVerb(verb string) (Action, bool) {
 var legacyActionFor = map[string]string{
 	"power on":          "power-on",
 	"power off":         "power-off",
+	"power all on":      "all-on",
+	"power all off":     "all-off",
+	"power hosts on":    "hosts-on",
+	"power vms on":      "vms-on",
 	"fans on":           "fans-on",
 	"fans off":          "fans-off",
 	"ac on":             "ac-on",
@@ -226,14 +234,17 @@ var legacyActionFor = map[string]string{
 // before sy0 introduced Action.CLIVerb, for ActionForVerb's fallback path.
 // Per-host commands ("power f1 off") are derived rather than listed, so the
 // fallback keeps working for hosts added to the inventory after this code was
-// last touched.
+// last touched. Reject reserved host names before deriving an action:
+// "power power off" would otherwise collide with the cluster's "power-off".
 func legacyActionName(cmd string) (string, bool) {
 	if name, ok := legacyActionFor[cmd]; ok {
 		return name, true
 	}
 
-	fields := strings.Fields(cmd)
-	if len(fields) == 3 && fields[0] == "power" && (fields[2] == "on" || fields[2] == "off") {
+	// Preserve empty arguments from Run's strings.Join.
+	fields := strings.Split(cmd, " ")
+	if len(fields) == 3 && fields[0] == "power" && (fields[2] == "on" || fields[2] == "off") &&
+		inventory.ValidateHostName(fields[1]) == nil {
 		return fields[1] + "-" + fields[2], true
 	}
 	return "", false

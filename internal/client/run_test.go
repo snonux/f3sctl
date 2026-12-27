@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -215,6 +217,55 @@ func TestRunStatusListsTheStatusEntitysActions(t *testing.T) {
 			}
 			if strings.Contains(out.String(), "root-decoy") {
 				t.Errorf("output = %q lists the root's action; the line must come from /status", out.String())
+			}
+		})
+	}
+}
+
+// A reserved host must never resolve to the cluster action, even when an
+// older server leaves cliVerb off the wire.
+func TestRunPowerDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		cmd, name, cliVerb string
+		wantPosts          int32
+	}{
+		{"power power off", "power-off", "power off", 0},
+		{"power power on", "power-on", "power on", 0},
+		{"power power off", "power-off", "", 0},
+		{"power power on", "power-on", "", 0},
+		{"power off", "power-off", "power off", 1},
+		{"power off", "power-off", "", 1},
+		{"power off", "power-off", "power all off", 0},
+		{"power node-7 on", "node-7-on", "power all on", 0},
+		{"power node-7 on", "node-7-on", "", 1},
+		{"power all off", "all-off", "", 1},
+		{"power hosts on", "hosts-on", "", 1},
+		{"power vms on", "vms-on", "", 1},
+		{"power hosts off", "hosts-off", "", 0},
+		{"power fans off", "fans-off", "", 0},
+		{"power bad/name on", "bad/name-on", "", 0},
+		{"power  node-7 off", "node-7-off", "", 0},
+	} {
+		t.Run(tc.cmd+"/cliVerb="+tc.cliVerb, func(t *testing.T) {
+			api := &fakeAPI{wantKey: "key", powerActions: []Action{
+				{Name: tc.name, CLIVerb: tc.cliVerb, Method: http.MethodPost, Href: "/perform"},
+			}}
+			var posts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					posts.Add(1)
+					writeEntity(w, Entity{})
+					return
+				}
+				api.handle(w, r)
+			}))
+			defer srv.Close()
+			c := newTestClient(t, srv.URL, "key")
+			if err := Run(context.Background(), c, strings.Split(tc.cmd, " "), false); err != nil {
+				t.Fatal(err)
+			}
+			if got := posts.Load(); got != tc.wantPosts {
+				t.Errorf("POSTs for %s = %d, want %d", tc.name, got, tc.wantPosts)
 			}
 		})
 	}
