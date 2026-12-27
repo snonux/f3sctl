@@ -178,7 +178,9 @@ func (sf *Surface) handleFans(_ context.Context, state contract.State, _ contrac
 }
 
 func (sf *Surface) handleFansOn(ctx context.Context, state contract.State, req contract.Request) (contract.Entity, int, error) {
-	return sf.setFans(ctx, state, req, true)
+	return sf.switchWhileIdle(ctx, req.APIKey, "fans-on", func() (contract.Entity, int, error) {
+		return sf.setFans(ctx, state, req, true)
+	})
 }
 
 // handleFansOff switches the plug off, requiring explicit confirmation while
@@ -189,53 +191,51 @@ func (sf *Surface) handleFansOn(ctx context.Context, state contract.State, req c
 // this one is the stricter of the two. See rackStillBusy.
 //
 // The guard may have spent up to a minute probing, and a job may have started
-// on either node in that time; see jobStartedMeanwhile. That is checked
+// on either node in that time; see switchWhileIdle. That is checked
 // before the probe's own verdict, whatever it was: a job waking the hosts
 // makes the probe hear them, and "re-send with force=true" would then be
 // exactly the wrong advice.
 func (sf *Surface) handleFansOff(ctx context.Context, state contract.State, req contract.Request) (contract.Entity, int, error) {
+	var busy power.RackActivity
 	if !req.BoolField("force") {
-		busy := sf.rackStillBusy(ctx, state)
-		if sf.jobStartedMeanwhile(ctx, req.APIKey) {
-			return contract.Entity{}, http.StatusConflict, contract.NotAvailableError("fans-off")
-		}
+		busy = sf.rackStillBusy(ctx, state)
+	}
+	return sf.switchWhileIdle(ctx, req.APIKey, "fans-off", func() (contract.Entity, int, error) {
 		if busy.Busy() {
 			return contract.Entity{}, http.StatusConflict, fmt.Errorf(
 				"the rack may still be drawing power (%s) and the rack fans cool it; "+
 					"re-send with force=true if you really mean to switch the plug off",
 				busy.Why())
 		}
-	}
-	return sf.setFans(ctx, state, req, false)
+		return sf.setFans(ctx, state, req, false)
+	})
 }
 
-// jobStartedMeanwhile re-reads the peer's and this node's job state, fresh
-// rather than from the request's snapshot, after an off handler's confirming
-// probe and right before its plug write.
+// switchWhileIdle guards every plug write. Even on or forced off can race
+// a job started while the server was taking the fleet snapshot. Force only
+// skips host confirmation, which must finish before taking the local lock.
 //
-// serve() refuses a plug switch while a job runs, but it judges that once, up
-// front, and the off handlers then probe for the better part of a minute. A
-// power-on or all-cycle started on either node inside that window would have
-// its plug flipped under it. This shrinks the window rather than closing it:
-// it is a re-check, not a lock -- the plug has no lock to take, and
-// Manager.Start's flock only serialises jobs. The switches without a probe
-// (on, and off with force) have no such window beyond serve()'s own check, so
-// they are not re-checked.
-//
-// The peer is asked first and the local job file read last, so the local gap
-// left is only FansSet/ACSet's digest-authenticated Shelly round trip. The
-// peer's answer is older by the local read plus that round trip, and by up to
-// the peer client's 3s timeout on top when the peer is slow: that one extra
-// round trip is the price of the check. A peer that is down or does not
-// answer in time counts as idle, the same fail-open PeerSet.Busy applies
-// everywhere else: if one node is down the other must still be able to switch
-// the plugs.
-func (sf *Surface) jobStartedMeanwhile(ctx context.Context, apiKey string) bool {
+// PeerSet.Busy is best effort. A peer can start a job after answering,
+// and an unreachable peer counts as idle. WhileIdle rechecks local state
+// and holds the existing job.lock across the switch and read-back.
+func (sf *Surface) switchWhileIdle(ctx context.Context, apiKey, action string, write func() (contract.Entity, int, error)) (contract.Entity, int, error) {
 	if busy, _ := sf.Peers.Busy(ctx, sf.Node, apiKey); busy {
-		return true
+		return contract.Entity{}, http.StatusConflict, contract.NotAvailableError(action)
 	}
-	j := sf.Jobs.Read()
-	return j != nil && j.State == coordination.JobRunning
+	var entity contract.Entity
+	var status int
+	var writeErr error
+	err := sf.Jobs.WhileIdle(func() error {
+		entity, status, writeErr = write()
+		return nil
+	})
+	if errors.Is(err, coordination.ErrJobRunning) {
+		return contract.Entity{}, http.StatusConflict, contract.NotAvailableError(action)
+	}
+	if err != nil {
+		return contract.Entity{}, http.StatusInternalServerError, err
+	}
+	return entity, status, writeErr
 }
 
 // rackStillBusy is the enforcement half of the fan guard: the same question the
@@ -312,7 +312,9 @@ func (sf *Surface) handleAC(_ context.Context, state contract.State, _ contract.
 }
 
 func (sf *Surface) handleACOn(ctx context.Context, state contract.State, req contract.Request) (contract.Entity, int, error) {
-	return sf.setAC(ctx, state, req, true)
+	return sf.switchWhileIdle(ctx, req.APIKey, "ac-on", func() (contract.Entity, int, error) {
+		return sf.setAC(ctx, state, req, true)
+	})
 }
 
 // handleACOff switches the AC plug off, requiring explicit confirmation while
@@ -320,22 +322,22 @@ func (sf *Surface) handleACOn(ctx context.Context, state contract.State, req con
 // AC is never an automatic side-effect of a graceful shutdown.
 //
 // As for fans-off, a job that started during the confirming probe is caught
-// by jobStartedMeanwhile before the plug is touched, and reported ahead of
+// by switchWhileIdle before the plug is touched, and reported ahead of
 // whatever the probe found.
 func (sf *Surface) handleACOff(ctx context.Context, state contract.State, req contract.Request) (contract.Entity, int, error) {
+	var busy power.RackActivity
 	if !req.BoolField("force") {
-		busy := sf.acStillBusy(ctx, state)
-		if sf.jobStartedMeanwhile(ctx, req.APIKey) {
-			return contract.Entity{}, http.StatusConflict, contract.NotAvailableError("ac-off")
-		}
+		busy = sf.acStillBusy(ctx, state)
+	}
+	return sf.switchWhileIdle(ctx, req.APIKey, "ac-off", func() (contract.Entity, int, error) {
 		if busy.Busy() {
 			return contract.Entity{}, http.StatusConflict, fmt.Errorf(
 				"hosts may still be drawing power (%s); cutting mains AC hard-powers them off "+
 					"and risks ZFS / bhyve damage; re-send with force=true if you really mean it",
 				busy.Why())
 		}
-	}
-	return sf.setAC(ctx, state, req, false)
+		return sf.setAC(ctx, state, req, false)
+	})
 }
 
 func (sf *Surface) acStillBusy(ctx context.Context, state contract.State) power.RackActivity {

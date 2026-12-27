@@ -3,6 +3,7 @@ package powerapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -49,6 +51,103 @@ func startLocalJob(t *testing.T, dir string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "job.json"), raw, 0o600); err != nil {
 		t.Fatalf("writing job.json: %v", err)
+	}
+}
+
+type snapshotProber struct {
+	Prober
+	duringProbe func()
+}
+
+func (p snapshotProber) ProbeAll(context.Context) []power.HostStatus {
+	p.duringProbe()
+	return SnapshotOf(coldSnapshot()).Hosts
+}
+
+// The server reads the local job before probing the fleet, and the peer
+// afterwards. A job can start just after either read, even without a
+// confirming probe.
+func TestPlugWriteRechecksJobsAfterSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		on     bool
+		req    contract.Request
+	}{
+		{"fans-on", true, contract.Request{}},
+		{"ac-on", true, contract.Request{}},
+		{"fans-off", false, contract.Request{}},
+		{"ac-off", false, contract.Request{}},
+		{"fans-off", false, forced()},
+		{"ac-off", false, forced()},
+	} {
+		for _, src := range []string{"idle", "local", "peer"} {
+			name := fmt.Sprintf("%s/force=%t/%s", tc.action, tc.req.BoolField("force"), src)
+			t.Run(name, func(t *testing.T) {
+				ctx := context.Background()
+				plug := newFakePlug(t)
+				plug.on = !tc.on
+				sf := testSurface(t, plug, func(context.Context) power.RackActivity { return power.RackActivity{} })
+				dir := t.TempDir()
+				jobs := coordination.NewManager(dir, config.Default().UnmuteTimeout.D(), 0)
+				sf.Jobs = jobs
+				peers, running := switchablePeer(t)
+				sf.Peers = peers
+				sf.Prober = snapshotProber{sf.Prober, func() {
+					if src == "local" {
+						startLocalJob(t, dir)
+					}
+				}}
+				state := sf.Probe(ctx, contract.State{Job: jobs.Read()})
+				state.PeerBusy, _ = peers.Busy(ctx, sf.Node, tc.req.APIKey)
+				route := routeNamed(t, sf, tc.action)
+				if !route.IsAvailable(state) {
+					t.Fatal("snapshot must offer the action")
+				}
+				running.Store(src == "peer")
+
+				_, status, err := route.Handle(ctx, state, tc.req)
+				calls := plug.setCalls()
+				if src == "idle" {
+					if err != nil || status != http.StatusOK || len(calls) != 1 || calls[0] != tc.on {
+						t.Fatalf("status = %d, err = %v, Switch.Set = %v, want 200 and [%t]", status, err, calls, tc.on)
+					}
+					return
+				}
+				if status != http.StatusConflict || err == nil || err.Error() != contract.NotAvailableError(tc.action).Error() || len(calls) != 0 {
+					t.Fatalf("status = %d, err = %v, Switch.Set = %v, want 409 not available and no writes", status, err, calls)
+				}
+			})
+		}
+	}
+}
+
+type lockCheckingEngine struct {
+	Engine
+	lock *os.File
+}
+
+func (e lockCheckingEngine) ACSet(ctx context.Context, on bool) (power.ACState, error) {
+	// Try the same non-blocking lock that a concurrent Manager.Start needs.
+	err := syscall.Flock(int(e.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if !errors.Is(err, syscall.EWOULDBLOCK) {
+		return power.ACState{}, fmt.Errorf("job.lock during ACSet: got %v, want contention", err)
+	}
+	return e.Engine.ACSet(ctx, on)
+}
+
+func TestForcedPlugWriteHoldsLocalJobLock(t *testing.T) {
+	dir := t.TempDir()
+	lock, err := os.Create(filepath.Join(dir, "job.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	sf := testSurface(t, newFakePlug(t), nil)
+	sf.Jobs = coordination.NewManager(dir, config.Default().UnmuteTimeout.D(), 0)
+	sf.Engine = lockCheckingEngine{sf.Engine, lock}
+	_, status, err := sf.handleACOff(context.Background(), coldSnapshot(), forced())
+	if status != http.StatusOK || err != nil {
+		t.Fatalf("status = %d, err = %v, want 200 with lock held during write", status, err)
 	}
 }
 

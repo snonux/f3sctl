@@ -272,8 +272,8 @@ func (sf *Surface) allHostsRoutes() []contract.Route {
 // themselves -- on before a wake, off after a shutdown -- so a manual flip
 // mid-job either races them or is silently undone. Per-host jobs leave the
 // plug alone, but are gated too: one rule for every job is simpler to reason
-// about, and to render, than a per-action exception. As for ac-off, fans-off
-// re-reads the job state after its confirming probe (jobStartedMeanwhile).
+// about, and to render, than a per-action exception. Both handlers recheck
+// the job state before writing (switchWhileIdle).
 func (sf *Surface) fanRoutes() []contract.Route {
 	return []contract.Route{
 		{
@@ -340,9 +340,8 @@ func (sf *Surface) fanRoutes() []contract.Route {
 // confirmation and cut mains under the wake half; during the AC-off dwell
 // ac-on would race the cycle's own restore.
 //
-// The check is a snapshot, not a lock: ac-off's confirming probe can take a
-// minute after it, so handleACOff re-reads the job state right before the
-// write (jobStartedMeanwhile), narrowing the gap to the moment in between.
+// Both handlers recheck the job state before writing (switchWhileIdle),
+// after any confirming probe.
 func (sf *Surface) acRoutes() []contract.Route {
 	return []contract.Route{
 		{

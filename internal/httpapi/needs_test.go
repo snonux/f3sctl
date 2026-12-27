@@ -117,8 +117,8 @@ func (needsJobs) Start(action string, _ []string) (coordination.Job, error) {
 	return coordination.Job{ID: "j1", Action: action, State: coordination.JobRunning,
 		Started: "2026-09-27T08:00:00Z", Node: "test"}, nil
 }
-func (needsJobs) StaleCeiling() time.Duration { return time.Minute }
-func (needsJobs) Read() *coordination.Job     { return nil }
+func (needsJobs) StaleCeiling() time.Duration     { return time.Minute }
+func (needsJobs) WhileIdle(fn func() error) error { return fn() }
 
 // needsServer is a Server whose every collaborator a handler can reach is a
 // fake -- the plug engine, the gateway mute, an empty peer set, a job starter
@@ -376,7 +376,9 @@ func TestEachRouteFetchesExactlyWhatItDeclares(t *testing.T) {
 		// The mute reads the gateways twice: once for serve()'s availability
 		// check, once in the handler to report what the mute left behind.
 		{http.MethodPost, "/monitoring/mute", [3]int32{0, 2, 0}},
-		{http.MethodPost, "/fans/on", [3]int32{1, 0, 0}},
+		// Plug writes check the peer for availability and again at the switch.
+		{http.MethodPost, "/fans/on", [3]int32{2, 0, 0}},
+		{http.MethodPost, "/ac/on", [3]int32{2, 0, 0}},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			srv, fc := fetchCountingServer(t)

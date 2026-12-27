@@ -182,7 +182,7 @@ func postStatus(t *testing.T, srv *Server, path string) int {
 // is performed, so a 409 in the job rows can only come from the job. Zero
 // confirming probes in the job rows (against one per off in the control)
 // proves it was serve() that refused, not the handler's own later re-check
-// (jobStartedMeanwhile) -- that one would also 409 with no write, so without
+// (switchWhileIdle) -- that one would also 409 with no write, so without
 // this the routes' !JobRunning could be dropped and nothing here would notice.
 func TestPlugSwitchesRefusedWhileAJobRuns(t *testing.T) {
 	paths := []string{"/fans/on", "/fans/off", "/ac/on", "/ac/off"}

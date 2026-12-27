@@ -594,15 +594,18 @@ only avoids a second round trip for a "yes" the user already gave. Never
 fabricate `force=true` when the user has not actually confirmed it; that would
 skip the confirmation this whole field exists to get.
 
-That advice is for the probe's 409 only. A non-forced `fans-off` / `ac-off` can
-also come back `409` because a power job started (on either node) while the
-confirming probe ran: the plug switches are withheld during any job, and the
-server re-checks just before switching. The two are told apart by the message:
+That advice is for the probe's 409 only. **All four plug switches** can return
+`409` if a power job starts while the server gathers the snapshot or confirms
+host activity. Even with `force=true`, the server asks the peer again and
+checks the local job just before switching. It holds the local job lock
+through the switch when that lock exists. The peer check is best effort.
+An unreachable peer counts as idle and a peer can start a job after replying.
+Use the message to distinguish the two refusals.
 
 - `the rack may still be drawing power (…)` / `hosts may still be drawing
   power (…)` — the probe heard a host. `force=true` is the answer, as above.
 - `"fans-off" is not available right now; re-fetch the resource and read its
-  actions` (or `"ac-off"`) — the state changed. This is the ordinary §7/§8
+  actions` (or another plug action) — the state changed. This is the ordinary §7/§8
   409: re-fetch and re-render. **Never** answer it with `force=true`; `force`
   overrides the probe, not a running job, and the re-fetched response will
   not offer the action until the job is over.

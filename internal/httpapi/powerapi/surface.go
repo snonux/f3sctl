@@ -89,7 +89,7 @@ type Surface struct {
 	Engine Engine
 	// Prober reads the fleet for the per-request Snapshot (see Probe).
 	Prober Prober
-	// Jobs starts a detached power job and reports its staleness ceiling.
+	// Jobs starts power jobs, reports their staleness ceiling and guards plug writes.
 	Jobs Jobs
 	// Peers asks the other API node about its job state.
 	Peers Peers
@@ -131,12 +131,12 @@ type Engine interface {
 
 // Jobs is the slice of the coordination manager the surface drives: starting
 // the detached child that performs a power operation, telling a polling
-// client how long it may wait, and re-reading this node's job right before a
-// plug write (see jobStartedMeanwhile). Satisfied by *coordination.Manager.
+// client how long it may wait, and guarding plug writes against local jobs.
+// Satisfied by *coordination.Manager.
 type Jobs interface {
 	Start(action string, args []string) (coordination.Job, error)
 	StaleCeiling() time.Duration
-	Read() *coordination.Job
+	WhileIdle(fn func() error) error
 }
 
 // Peers is the slice of the peer set the surface drives: the pre-start busy
