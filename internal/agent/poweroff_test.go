@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -63,6 +65,74 @@ func TestVMShutdownTimeoutFallsBackToDefault(t *testing.T) {
 			t.Errorf("vmShutdownTimeout() = %s, want the %s default", got, want)
 		}
 	})
+}
+
+// Exercise the real bhyvePIDs through runPoweroff. Keep all commands on a
+// private PATH and intercept signals before presenting any guest PIDs.
+func TestRunPoweroffGuestDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, pgrep, wantErr string
+		wantSignals          []syscall.Signal
+	}{
+		{name: "inspection failed", pgrep: "exit 2", wantErr: "cannot inspect bhyve processes"},
+		{name: "malformed listing", pgrep: "echo 4242 invalid", wantErr: "unexpected pgrep output"},
+		{
+			name:        "guests still running",
+			pgrep:       "echo 4242; echo 4243",
+			wantErr:     "[4242 4243] survived SIGKILL",
+			wantSignals: []syscall.Signal{syscall.SIGTERM, syscall.SIGTERM, syscall.SIGKILL},
+		},
+		{name: "no guests", pgrep: "exit 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			log := filepath.Join(dir, "calls")
+			t.Setenv("CALLS", log)
+			for name, body := range map[string]string{
+				"vm":       `echo "vm $*" >> "$CALLS"`,
+				"pgrep":    `[ "$*" = "-f bhyve:" ] || exit 2` + "\n" + tc.pgrep,
+				"poweroff": `echo poweroff >> "$CALLS"`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			writeConfigFile(t, "1ns")
+			oldSignal, oldWait := sendSignal, killSettleWait
+			t.Cleanup(func() { sendSignal, killSettleWait = oldSignal, oldWait })
+			killSettleWait = 0
+			var signals []syscall.Signal
+			sendSignal = func(pids []int, sig syscall.Signal) {
+				if !slices.Equal(pids, []int{4242, 4243}) {
+					t.Errorf("signal %v sent to %v, want [4242 4243]", sig, pids)
+				}
+				signals = append(signals, sig)
+			}
+
+			err := runPoweroff()
+			want := "vm list\n"
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("runPoweroff: %v", err)
+				}
+				want += "poweroff\n"
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("runPoweroff() error = %v, want %q", err, tc.wantErr)
+			}
+			if !slices.Equal(signals, tc.wantSignals) {
+				t.Errorf("signals = %v, want %v", signals, tc.wantSignals)
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(calls) != want {
+				t.Errorf("commands = %q, want %q", calls, want)
+			}
+		})
+	}
 }
 
 // fakeGuests simulates the bhyve PID/signal seams for waitForGuests without
