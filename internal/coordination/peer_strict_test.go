@@ -28,7 +28,7 @@ func strictPeerSet(t *testing.T, handler http.HandlerFunc) (*PeerSet, *[]error) 
 // job comes back, so the caller's refusal can name it.
 func TestRunningJobReturnsThePeersRunningJob(t *testing.T) {
 	ps, _ := strictPeerSet(t, func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"properties":{"id":"c1","action":"all-cycle","state":"running","node":"pi1"}}`)
+		fmt.Fprint(w, `{"properties":{"id":"c1","action":"all-cycle","state":"running","node":"pi1","started":"2026-09-27T08:00:00Z"}}`)
 	})
 
 	job, err := ps.RunningJob(context.Background(), "pi0", "k")
@@ -108,6 +108,29 @@ func TestRunningJobFailsClosedOnAnAnswerItCannotUse(t *testing.T) {
 	}
 }
 
+func TestRunningJobRejectsInvalidJobState(t *testing.T) {
+	for _, tc := range []struct {
+		name, properties string
+		busy             bool
+	}{
+		{"unknown", `{"state":"busy"}`, false},
+		{"missing start", `{"state":"running"}`, true},
+		{"invalid start", `{"state":"running","started":"yesterday"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps, _ := strictPeerSet(t, func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"properties":%s}`, tc.properties)
+			})
+			if job, err := ps.RunningJob(context.Background(), "pi0", "k"); !errors.Is(err, ErrPeerJobUnknown) || job != nil {
+				t.Errorf("RunningJob() = %+v, %v, want nil and ErrPeerJobUnknown", job, err)
+			}
+			if busy, _ := ps.Busy(context.Background(), "pi0", "k"); busy != tc.busy {
+				t.Errorf("Busy() = %v, want %v", busy, tc.busy)
+			}
+		})
+	}
+}
+
 // TestRunningJobTreatsAnUnreachablePeerAsIdle: a peer that cannot be reached
 // at all -- here a closed listener, connection refused -- is the down node
 // the fail-open exists for. It is skipped with a warning, not an error.
@@ -140,7 +163,7 @@ func TestRunningJobKeepsAskingPastAnUnreachablePeer(t *testing.T) {
 		err error
 	}{
 		"10.20.0.125": {err: &peerUnreachableError{addr: "10.20.0.125", err: errors.New("refused")}},
-		"10.20.0.126": {job: &Job{ID: "x", State: JobRunning, Node: "pi1"}},
+		"10.20.0.126": {job: &Job{ID: "x", State: JobRunning, Node: "pi1", Started: "2026-09-27T08:00:00Z"}},
 	})
 	ps := &PeerSet{Nodes: []string{"10.20.0.125", "10.20.0.126"}, JobPath: "/job", fetch: fetch,
 		warn: func(string, error) {}}

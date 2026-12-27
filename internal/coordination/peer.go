@@ -159,7 +159,17 @@ func (ps *PeerSet) runningJob(ctx context.Context, self, apiKey string, strict b
 			ps.warnFunc()(addr, err)
 			continue
 		}
-		if job != nil && job.State == JobRunning {
+		if job == nil {
+			continue
+		}
+		if strict {
+			// The peer applies its own staleness ceiling. Validate its
+			// report without reclassifying it against this node's clock.
+			if _, err := job.runningSince(); err != nil {
+				return nil, fmt.Errorf("%w: peer %s: %w", ErrPeerJobUnknown, addr, err)
+			}
+		}
+		if job.State == JobRunning {
 			return job, nil
 		}
 	}

@@ -302,6 +302,31 @@ func TestWhileIdleFailsClosedOnAnUnreadableJobState(t *testing.T) {
 	})
 }
 
+func TestWhileIdleRejectsInvalidJobState(t *testing.T) {
+	for name, raw := range map[string]string{
+		"null":          `null`,
+		"empty":         `{}`,
+		"wire only":     `{"state":"none"}`,
+		"unknown":       `{"state":"busy"}`,
+		"missing start": `{"state":"running"}`,
+		"invalid start": `{"state":"running","started":"yesterday"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestManager(t)
+			if err := os.WriteFile(m.statePath(), []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fn, ran := countingFn()
+			if err := m.WhileIdle(fn); !errors.Is(err, ErrCorruptJobState) || *ran != 0 {
+				t.Fatalf("WhileIdle = %v, fn ran %d times, want ErrCorruptJobState and no calls", err, *ran)
+			}
+			if err := m.WhileIdleForAPI(fn); !errors.Is(err, ErrCorruptJobState) || *ran != 0 {
+				t.Fatalf("WhileIdleForAPI = %v, fn ran %d times, want ErrCorruptJobState and no calls", err, *ran)
+			}
+		})
+	}
+}
+
 // TestRunningJobErrorNamesTheJob pins the refusal's wording, shared by this
 // node's and a peer's job.
 func TestRunningJobErrorNamesTheJob(t *testing.T) {

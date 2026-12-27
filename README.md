@@ -28,11 +28,12 @@ on any API node in `peer_nodes`, asked with the API key (`F3SCTL_KEY` or
 `api_key_file`) the way the API asks its peer. The rack-wide jobs switch the
 fan plug themselves and `power all cycle` cuts and restores AC, so a manual
 switch mid-job would race them. The switch runs holding this host's job
-lock, so no job can start on it meanwhile. Not knowing is not idle: a job
-state this user cannot read, no API key to ask the nodes with, or a node
-that answers without saying (a 401 for a wrong key, a 404 for a wrong
-`peer_job_path`) refuses too; only a node that cannot be reached at all
-counts as idle, so one dead Pi does not lock the plugs. `--force` skips all
+lock, so no job can start on it meanwhile. An unreadable record, an unknown
+job state or a running job without a valid start time blocks the switch.
+The CLI also refuses if it lacks an API key to ask the nodes or a node
+answers without reporting its job state (a 401 for a wrong key or a 404
+for a wrong `peer_job_path`). An unreachable node still counts as idle,
+so one dead Pi does not lock the plugs. `--force` skips all
 of it. `fans on` and `ac on` are never gated: they are the way out when a
 job's process died and its state still reads "running".
 

@@ -237,15 +237,18 @@ func TestPlugOffRefusesWhenAPeerAnswersWithoutAJob(t *testing.T) {
 	cases := map[string]struct {
 		status  int
 		jobPath string // peer_job_path; "" derives the path the fake peer serves
+		job     *coordination.Job
 	}{
 		"401 bad key":  {status: http.StatusUnauthorized},
 		"404 bad path": {status: http.StatusOK, jobPath: "/wrong/job"},
 		"500":          {status: http.StatusInternalServerError},
+		"unknown job":  {status: http.StatusOK, job: &coordination.Job{State: "busy"}},
+		"bad start":    {status: http.StatusOK, job: &coordination.Job{State: coordination.JobRunning, Started: "bad"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			shelly := powertest.NewFakeShelly(t, true)
-			peer := newFakePeer(t, tc.status, nil)
+			peer := newFakePeer(t, tc.status, tc.job)
 			cfg := peerConfig(t, shelly, peer)
 			cfg.PeerJobPath = tc.jobPath
 			live := hostsUp()

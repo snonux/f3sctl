@@ -320,6 +320,24 @@ func (m *Manager) load() (*Job, error) {
 	return &j, nil
 }
 
+// runningSince validates the fields the plug guards rely on. A terminal
+// job needs no timestamp. Only the peer wire format allows "none", which
+// fetchPeerJob already decodes as a nil job.
+func (j Job) runningSince() (time.Time, error) {
+	switch j.State {
+	case JobDone, JobFailed:
+		return time.Time{}, nil
+	case JobRunning:
+		started, err := time.Parse(time.RFC3339, j.Started)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("invalid running job start: %w", err)
+		}
+		return started, nil
+	default:
+		return time.Time{}, fmt.Errorf("unknown job state %q", j.State)
+	}
+}
+
 // stale reports whether a job claiming to run has outlived any plausible
 // runtime, judged against m.staleCeiling (UnmuteTimeout + ShutdownWorstCase +
 // staleBuffer -- see NewManager, staleCeilingFor and
@@ -461,9 +479,8 @@ var ErrJobSuperseded = errors.New("job.json records a newer job")
 // is running, so it records nothing and touches no state on disk.
 var ErrNoJobID = errors.New("no job ID to record against (" + JobIDEnv + " unset)")
 
-// ErrCorruptJobState is returned by a recorder's Finish when job.json exists
-// but does not parse as a job record. It is distinct from fs.ErrNotExist (no
-// job.json at all) so a corrupt record is not mistaken for a missing one.
+// ErrCorruptJobState reports a job.json that cannot be decoded. The plug
+// guards also return it for unknown states and invalid running start times.
 var ErrCorruptJobState = errors.New("job.json is not a valid job record")
 
 // Environment variables through which Manager.spawn hands the detached
@@ -545,9 +562,9 @@ func (m *Manager) Start(action string, args []string) (Job, error) {
 // holds it that long.
 //
 // Unlike Start, which treats an unreadable job.json as no job (Read's nil),
-// WhileIdle fails closed: job.json that cannot be read or does not parse is
-// returned as an error and fn does not run. Not knowing is not the same as
-// idle. Only a job.json that does not exist means no job.
+// WhileIdle fails closed on unreadable or invalid records, including a
+// running job whose start time cannot be used to establish staleness.
+// Only a job.json that does not exist means no job.
 //
 // WhileIdle never creates state, for the reason update gives: it may run as
 // root (`doas f3sctl ac off`), and a root-owned job.lock would lock the
@@ -587,7 +604,12 @@ func (m *Manager) whileIdle(flag int, fn func() error) error {
 		return fn()
 	case err != nil:
 		return fmt.Errorf("reading %s: %w", m.statePath(), err)
-	case cur.State == JobRunning && !m.stale(*cur):
+	}
+	started, err := cur.runningSince()
+	if err != nil {
+		return fmt.Errorf("reading %s: %w: %w", m.statePath(), ErrCorruptJobState, err)
+	}
+	if cur.State == JobRunning && !jobIsStale(time.Since(started), m.staleCeiling) {
 		return RunningJobError(*cur)
 	}
 	return fn()
