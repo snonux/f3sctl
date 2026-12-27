@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,8 +83,29 @@ func TestOnWithoutClusterNodes(t *testing.T) {
 func TestOnAcceptsAnsweringNodesWithoutStartAcknowledgements(t *testing.T) {
 	nodes := inventory.Default().ByRole(inventory.RoleCluster)
 	eng, pw := vmTestEngine(t, hostNames(nodes)...)
+	gateways := eng.cfg.Inventory.ByRole(inventory.RoleGateway)
+	if len(nodes) == 0 || len(gateways) == 0 {
+		t.Fatal("default inventory must include cluster nodes and gateways")
+	}
+
+	var probed sync.Map
+	eng.isUp = func(_ context.Context, ip string) (bool, bool) {
+		probed.Store(ip, true)
+		return false, true // Only SSH answers.
+	}
 	if err := eng.On(t.Context(), io.Discard); err != nil {
 		t.Fatal(err)
+	}
+	for _, node := range nodes {
+		if _, ok := probed.Load(node.IP); !ok {
+			t.Errorf("no probe for cluster node %s", node.Name)
+		}
+	}
+	calls := pw.verbCalls()
+	for _, gateway := range gateways {
+		if !slices.Contains(calls, "gogios-unmute:"+gateway.Name) {
+			t.Errorf("agent calls = %v, want unmute on %s", calls, gateway.Name)
+		}
 	}
 	if got := vmStarts(pw); len(got) > 0 {
 		t.Errorf("vm-start sent to %v despite silent hosts", got)
