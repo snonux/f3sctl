@@ -216,8 +216,8 @@ func (sf *Surface) handleFansOff(ctx context.Context, state contract.State, req 
 // skips host confirmation, which must finish before taking the local lock.
 //
 // PeerSet.Busy is best effort. A peer can start a job after answering,
-// and an unreachable peer counts as idle. WhileIdle rechecks local state
-// and holds the existing job.lock across the switch and read-back.
+// and an unreachable peer counts as idle. WhileIdleForAPI rechecks local
+// state and holds job.lock across the switch and read-back.
 func (sf *Surface) switchWhileIdle(ctx context.Context, apiKey, action string, write func() (contract.Entity, int, error)) (contract.Entity, int, error) {
 	if busy, _ := sf.Peers.Busy(ctx, sf.Node, apiKey); busy {
 		return contract.Entity{}, http.StatusConflict, contract.NotAvailableError(action)
@@ -225,7 +225,7 @@ func (sf *Surface) switchWhileIdle(ctx context.Context, apiKey, action string, w
 	var entity contract.Entity
 	var status int
 	var writeErr error
-	err := sf.Jobs.WhileIdle(func() error {
+	err := sf.Jobs.WhileIdleForAPI(func() error {
 		entity, status, writeErr = write()
 		return nil
 	})

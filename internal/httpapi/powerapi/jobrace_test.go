@@ -123,12 +123,17 @@ func TestPlugWriteRechecksJobsAfterSnapshot(t *testing.T) {
 
 type lockCheckingEngine struct {
 	Engine
-	lock *os.File
+	lockPath string
 }
 
 func (e lockCheckingEngine) ACSet(ctx context.Context, on bool) (power.ACState, error) {
 	// Try the same non-blocking lock that a concurrent Manager.Start needs.
-	err := syscall.Flock(int(e.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	lock, err := os.OpenFile(e.lockPath, os.O_RDWR, 0)
+	if err != nil {
+		return power.ACState{}, err
+	}
+	defer func() { _ = lock.Close() }()
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if !errors.Is(err, syscall.EWOULDBLOCK) {
 		return power.ACState{}, fmt.Errorf("job.lock during ACSet: got %v, want contention", err)
 	}
@@ -136,18 +141,35 @@ func (e lockCheckingEngine) ACSet(ctx context.Context, on bool) (power.ACState, 
 }
 
 func TestForcedPlugWriteHoldsLocalJobLock(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	plug := newFakePlug(t)
+	sf := testSurface(t, plug, nil)
+	sf.Jobs = coordination.NewManager(dir, config.Default().UnmuteTimeout.D(), 0)
+	sf.Engine = lockCheckingEngine{sf.Engine, filepath.Join(dir, "job.lock")}
+	// Exercise both the first switch on a fresh node and a later idle switch.
+	for _, handler := range []contract.Handle{sf.handleACOff, sf.handleACOn} {
+		_, status, err := handler(context.Background(), coldSnapshot(), forced())
+		if status != http.StatusOK || err != nil {
+			t.Fatalf("status = %d, err = %v, want 200 with lock held during write", status, err)
+		}
+	}
+	if got := plug.setCalls(); len(got) != 2 || got[0] || !got[1] {
+		t.Fatalf("Switch.Set calls = %v, want [false true]", got)
+	}
+}
+
+func TestPlugWriteRefusedOnLockError(t *testing.T) {
 	dir := t.TempDir()
-	lock, err := os.Create(filepath.Join(dir, "job.lock"))
-	if err != nil {
+	// Even ENOENT must prevent the switch if the API cannot create the lock.
+	if err := os.Symlink("missing/job.lock", filepath.Join(dir, "job.lock")); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = lock.Close() }()
-	sf := testSurface(t, newFakePlug(t), nil)
+	plug := newFakePlug(t)
+	sf := testSurface(t, plug, nil)
 	sf.Jobs = coordination.NewManager(dir, config.Default().UnmuteTimeout.D(), 0)
-	sf.Engine = lockCheckingEngine{sf.Engine, lock}
 	_, status, err := sf.handleACOff(context.Background(), coldSnapshot(), forced())
-	if status != http.StatusOK || err != nil {
-		t.Fatalf("status = %d, err = %v, want 200 with lock held during write", status, err)
+	if status != http.StatusInternalServerError || err == nil || len(plug.setCalls()) != 0 {
+		t.Fatalf("status = %d, err = %v, Switch.Set calls = %v, want 500 and no writes", status, err, plug.setCalls())
 	}
 }
 

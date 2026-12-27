@@ -136,7 +136,7 @@ type Engine interface {
 type Jobs interface {
 	Start(action string, args []string) (coordination.Job, error)
 	StaleCeiling() time.Duration
-	WhileIdle(fn func() error) error
+	WhileIdleForAPI(fn func() error) error
 }
 
 // Peers is the slice of the peer set the surface drives: the pre-start busy

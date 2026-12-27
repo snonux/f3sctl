@@ -35,6 +35,33 @@ func TestWhileIdleRunsFnWhenNoJobHasEverRun(t *testing.T) {
 	}
 }
 
+func TestAPIWhileIdleBlocksFirstStart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	api := NewManager(dir, defaultUnmuteTimeout, defaultOffWorstCase)
+	cgi := NewManager(dir, defaultUnmuteTimeout, defaultOffWorstCase)
+	spawned := 0
+	cgi.spawnFunc = func(string, []string) error { spawned++; return nil }
+
+	// Keep the fake switch in progress until another request tries Start.
+	err := api.WhileIdleForAPI(func() error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := cgi.Start("off", nil)
+			done <- err
+		}()
+		if err := <-done; !errors.Is(err, ErrJobRunning) {
+			t.Fatalf("first Start during switch = %v, want ErrJobRunning", err)
+		}
+		return nil
+	})
+	if err != nil || spawned != 0 || api.Read() != nil {
+		t.Fatalf("switch = %v, spawned = %d, job = %+v, want success with no job", err, spawned, api.Read())
+	}
+	if _, err := cgi.Start("off", nil); err != nil || spawned != 1 {
+		t.Fatalf("Start after switch = %v, spawned = %d, want success and one spawn", err, spawned)
+	}
+}
+
 // TestWhileIdleRefusesWhileAJobRuns pins the guard itself: a running job
 // refuses with ErrJobRunning naming the job, and fn never runs.
 func TestWhileIdleRefusesWhileAJobRuns(t *testing.T) {

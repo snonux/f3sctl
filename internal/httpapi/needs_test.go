@@ -117,8 +117,8 @@ func (needsJobs) Start(action string, _ []string) (coordination.Job, error) {
 	return coordination.Job{ID: "j1", Action: action, State: coordination.JobRunning,
 		Started: "2026-09-27T08:00:00Z", Node: "test"}, nil
 }
-func (needsJobs) StaleCeiling() time.Duration     { return time.Minute }
-func (needsJobs) WhileIdle(fn func() error) error { return fn() }
+func (needsJobs) StaleCeiling() time.Duration           { return time.Minute }
+func (needsJobs) WhileIdleForAPI(fn func() error) error { return fn() }
 
 // needsServer is a Server whose every collaborator a handler can reach is a
 // fake -- the plug engine, the gateway mute, an empty peer set, a job starter

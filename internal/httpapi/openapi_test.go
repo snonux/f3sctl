@@ -73,8 +73,8 @@ func (f *fakeJobs) Start(action string, args []string) (coordination.Job, error)
 	}, nil
 }
 
-func (*fakeJobs) StaleCeiling() time.Duration     { return time.Minute }
-func (*fakeJobs) WhileIdle(fn func() error) error { return fn() }
+func (*fakeJobs) StaleCeiling() time.Duration           { return time.Minute }
+func (*fakeJobs) WhileIdleForAPI(fn func() error) error { return fn() }
 
 // fakePeers is a powerapi.Peers whose other node reports busy as set, and
 // which counts the peer-job fetches made through it.

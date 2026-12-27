@@ -387,11 +387,16 @@ func (m *Manager) write(j Job) error {
 // could not be opened".
 var errLockHeld = errors.New("the job lock is held")
 
-// lock opens job.lock with the extra open flag (os.O_CREATE for Start, none
-// for a recorder, which must never create state -- see update) and flocks it
-// exclusively, retrying for up to wait. A zero wait is a single non-blocking
-// attempt. It returns the function that releases the lock.
+// lock flocks job.lock exclusively, retrying for up to wait. A zero wait
+// is a single non-blocking attempt. Only callers running as the API user
+// (Start and WhileIdleForAPI) pass os.O_CREATE to create the state directory
+// and lock file if needed. It returns the function that releases the lock.
 func (m *Manager) lock(flag int, wait time.Duration) (unlock func(), err error) {
+	if flag&os.O_CREATE != 0 {
+		if err := os.MkdirAll(m.dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
 	f, err := os.OpenFile(m.lockPath(), os.O_RDWR|flag, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("opening the job lock: %w", err)
@@ -480,9 +485,6 @@ func (m *Manager) Start(action string, args []string) (Job, error) {
 	// milliseconds of its read-check-write (see update); a Start landing in
 	// that window is told a job is running, which is true in every case but a
 	// stale-but-alive child's, and there a retry succeeds.
-	if err := os.MkdirAll(m.dir, 0o700); err != nil {
-		return Job{}, err
-	}
 	unlock, err := m.lock(os.O_CREATE, 0)
 	if errors.Is(err, errLockHeld) {
 		return Job{}, ErrJobRunning
@@ -525,7 +527,7 @@ func (m *Manager) Start(action string, args []string) (Job, error) {
 }
 
 // WhileIdle runs fn while this node has no power job running, holding
-// job.lock for fn's whole duration so no job can start under it.
+// the existing job.lock for fn's whole duration when one is present.
 //
 // It is how an action that is not itself a job -- the local `f3sctl fans off`
 // and `ac off` (internal/cli) -- stays out of a job's way: the rack-wide jobs
@@ -556,12 +558,23 @@ func (m *Manager) Start(action string, args []string) (Job, error) {
 // other failure to take the lock (a state dir this user may not open, say)
 // is returned as is, and fn does not run.
 func (m *Manager) WhileIdle(fn func() error) error {
-	unlock, err := m.lock(0, m.idleLockWait)
+	return m.whileIdle(0, fn)
+}
+
+// WhileIdleForAPI is WhileIdle for callers running as the same user as
+// Start. It creates job.lock if needed so even the first Start on this node
+// cannot race fn. Any failure to acquire the lock prevents fn from running.
+func (m *Manager) WhileIdleForAPI(fn func() error) error {
+	return m.whileIdle(os.O_CREATE, fn)
+}
+
+func (m *Manager) whileIdle(flag int, fn func() error) error {
+	unlock, err := m.lock(flag, m.idleLockWait)
 	switch {
 	case errors.Is(err, errLockHeld):
 		return fmt.Errorf("%w: another power operation or plug switch holds the job lock: %w",
 			ErrJobRunning, err)
-	case errors.Is(err, fs.ErrNotExist):
+	case flag == 0 && errors.Is(err, fs.ErrNotExist):
 		unlock = func() {}
 	case err != nil:
 		return err
