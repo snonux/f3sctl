@@ -463,42 +463,22 @@ started, or an older server). Render what is there; do not require any of it.
   job claim to be running before deciding the process behind it is gone (the
   node rebooted mid-shutdown, say) and marking it `failed` on your behalf,
   with a fabricated `"the process that owned this job is gone (node
-  restarted?)"` error. It is derived from the larger of that node's
-  configured `UnmuteTimeout` (the wake path's worst case) and its shutdown
-  path's own worst case (host count times `VMShutdownTimeout`, plus the
-  power-down confirmation wait), plus a fixed buffer -- **not** a flat 30
-  minutes -- so it scales automatically whenever either `UnmuteTimeout` or
-  `VMShutdownTimeout` is raised. Prefer deriving
-  your own poll deadline from it (`staleAfterSeconds * 1000` plus a minute or
-  so of slack for your own poll interval) over hardcoding a client-side
-  guess: a hardcoded number is a second, independent copy of the same value
-  that can only be kept in sync by an operator remembering to update it by
-  hand every time `UnmuteTimeout` changes -- which is exactly the bug that
-  first shipped this field (see `docs/client-reference.js`'s `waitForJob` for
-  a worked example, and this repo's history for both the client-side and
-  server-side incidents that motivated it).
-- Fall back to a total timeout of at least **25 minutes** whenever a response
-  carries no `staleAfterSeconds` to derive one from -- not only against a
-  server old enough not to send it at all (pre-`staleAfterSeconds` servers
-  still enforce their own, un-advertised ceiling internally -- historically a
-  flat 30 minutes), but also, on an otherwise current server, any poll that
-  lands on the `"state":"none"` shape, which carries no job entity and so no
-  `staleAfterSeconds` either (see the field's note above). That is not a
-  functional problem -- the fallback is the more generous of the two numbers
-  in every realistic configuration, so it can only make a client wait longer,
-  never give up sooner -- but do not assume seeing the fallback trigger means
-  the server is old. That 25-minute floor comes from the Gogios
-  un-mute wait (`UnmuteTimeout`, 1200 s / 20 min by default) plus the wake
-  prelude (fans, magic packets) and the gateway SSH round trips that follow
-  it, which need roughly **5 minutes** of slack on top of `UnmuteTimeout`
-  since neither is bounded by `UnmuteTimeout` itself. A client that timed out
-  at 20 minutes flat used to report "gave up" moments before a job that
-  succeeded, because 20 minutes matched `UnmuteTimeout`'s default with no
-  slack at all -- the same false-negative class a hardcoded, unsynced client
-  timeout can still produce today if `staleAfterSeconds` is ignored: the
-  server's own ceiling now moves with `UnmuteTimeout`, so a client that never
-  re-derives its guess after an operator raises `UnmuteTimeout` will
-  eventually give up while the server-reported job is still healthy.
+  restarted?)"` error. A power cycle runs shutdown and wake in sequence.
+  The ceiling therefore adds the worst-case shutdown time (host count times
+  `VMShutdownTimeout` plus the power-down confirmation wait), the wake
+  path's `UnmuteTimeout` and a 10-minute buffer. With the defaults that is
+  18 + 20 + 10 = **48 minutes** (2,880 seconds).
+- Start the poll timer when the POST returns `202`. Use its
+  `staleAfterSeconds` plus a minute for polling and network delays, giving
+  **49 minutes** by default. A poll for the same job ID can supply a missing
+  ceiling or raise it. Keep measuring from the original start time. A peer
+  reporting `"state":"none"`, a different job ID or no ceiling leaves the
+  deadline unchanged.
+- The reference client's `waitForJob` uses a **25-minute** fallback only
+  until the accepted job advertises a ceiling. This estimate for older
+  servers covers the default 20-minute wake wait plus five minutes of slack
+  and can be too short for a full cycle. An explicit `timeoutMs` overrides
+  both the advertised ceiling and the fallback.
 
 `fans-on` and `fans-off` are **synchronous**: they return `200` with the plug's
 state read back from the device. No job, no polling. Same for `ac-on` /

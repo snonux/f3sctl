@@ -50,13 +50,13 @@ async function invokeCLI(args, pages, polls = []) {
   return result;
 }
 
-function powerOn(polls) {
+function powerOn(polls, staleAfterSeconds) {
   return invokeCLI(['on'], {
     '/': { properties: { apiVersion: 1 }, links: [
       { rel: ['power'], href: '/folder' }, { rel: ['job'], href: '/poll' },
     ] },
     '/folder': { actions: [{ name: 'power-on', method: 'POST', href: '/start' }] },
-    '/start': { properties: { id: 'mine', state: 'running' } },
+    '/start': { properties: { id: 'mine', state: 'running', staleAfterSeconds } },
   }, polls);
 }
 
@@ -85,6 +85,49 @@ test('an unrelated job cannot extend the 25-minute fallback timeout', async () =
   assert.deepEqual(result.errors, ['gave up waiting for the job']);
   assert.deepEqual(result.logs, ['power-on: running']);
   assert.equal(result.code, 1);
+});
+
+test('power-on retains the advertised deadline across an empty peer poll after 25 minutes', async () => {
+  const result = await powerOn([
+    ...Array(150).fill({ id: 'mine', state: 'running', staleAfterSeconds: 2880 }),
+    { state: 'none' },
+    { id: 'mine', state: 'done' },
+  ], 2880);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.logs.at(-1), 'job done');
+});
+
+test('the 202 deadline expires even if the peer never sees the job', async () => {
+  // 48 minutes plus one minute of slack, then the first poll past the deadline.
+  const polls = Array(295).fill({ state: 'none' });
+  const result = await powerOn(polls, 2880);
+  assert.deepEqual(result.errors, ['gave up waiting for the job']);
+  assert.equal(polls.length, 0);
+  assert.equal(result.code, 1);
+});
+
+test('a matching poll can supply a missing deadline that survives unrelated responses', async () => {
+  const result = await powerOn([
+    { id: 'mine', state: 'running', staleAfterSeconds: 2880 },
+    ...Array(150).fill({ id: 'old', state: 'running', staleAfterSeconds: 10 }),
+    { id: 'mine', state: 'done' },
+  ]);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.logs.at(-1), 'job done');
+});
+
+test('invalid ceilings leave the fallback and accepted deadlines intact', async () => {
+  for (const invalid of ['3600', 'bad', 0, -1, NaN, Infinity, Number.MAX_VALUE]) {
+    const polls = Array(151).fill({ state: 'none' });
+    const fallback = await powerOn(polls, invalid);
+    assert.deepEqual(fallback.errors, ['gave up waiting for the job']);
+    assert.equal(polls.length, 0);
+
+    const matching = Array(8).fill({ id: 'mine', state: 'running', staleAfterSeconds: invalid });
+    const accepted = await powerOn(matching, 10);
+    assert.deepEqual(accepted.errors, ['gave up waiting for the job']);
+    assert.equal(matching.length, 0);
+  }
 });
 
 for (const plug of ['ac', 'fans']) {

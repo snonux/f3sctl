@@ -140,60 +140,39 @@ async function showStatus() {
 // to fetch it.
 const jobWaitBufferMs = 60 * 1000;
 
-// fallbackTimeoutMs is used whenever a poll's response carries no
-// staleAfterSeconds to derive a budget from -- not only a server old enough
-// to predate it (pre-kz0), but also, on an entirely current server, any poll
-// that lands on a node reporting state "none" (no job entity yet, so no
-// staleAfterSeconds on that shape -- see waitForJob's doc comment). It is the
-// same guess this file shipped with before lz0 -- UnmuteTimeout's shipped
-// default (20 min) plus 5 minutes of slack -- kept only as a last resort, not
-// as the primary mechanism anymore. Since it is more generous than a modern
-// server's real staleAfterSeconds-derived budget is ever likely to be, this
-// can only make the client wait longer on a "none" poll, never give up too
-// early.
+// Older servers may never advertise staleAfterSeconds for the accepted job.
 const fallbackTimeoutMs = 25 * 60 * 1000;
+
+function advertisedTimeoutMs({ staleAfterSeconds }) {
+  if (!Number.isFinite(staleAfterSeconds) || staleAfterSeconds <= 0) return 0;
+  const ms = staleAfterSeconds * 1000 + jobWaitBufferMs;
+  return Number.isFinite(ms) ? ms : 0;
+}
 
 // waitForJob polls until the job accepted by the POST stops running.
 //
 // relayd balances requests between pi0 and pi1, so a poll can return an
-// older job or no job at all (CLIENT.md sections 5 and 9). Treat either as
-// no news and keep checking the fallback timeout.
-//
-// The poll budget is derived from each matching job's "staleAfterSeconds"
-// property -- the answering node's coordination.Manager.StaleCeiling(),
-// itself derived from that node's configured UnmuteTimeout server-side (see
-// kz0) -- recomputed every poll rather than fixed once, so it self-corrects
-// if an early poll lands on a node with no job yet (state "none", no
-// staleAfterSeconds) before a later one reaches the node that actually holds
-// it. This closes lz0: before it, this file hardcoded its own 25-minute
-// guess, with nothing to derive from, because the API never exposed
-// UnmuteTimeout (or any server timeout) to a remote caller at all -- an
-// operator who raised UnmuteTimeout server-side had to remember to also bump
-// timeoutMs here by hand, the exact manual-sync-required pattern that caused
-// the original 2026-08-09 client-side bug this file's comment used to warn
-// about (see CLIENT.md's job-polling section, and internal/client/run.go's
-// jobWaitTimeout for the Go client's equivalent). An explicit timeoutMs still
-// overrides this outright; fallbackTimeoutMs is the last resort against a
-// server too old to advertise staleAfterSeconds.
-async function waitForJob(entry, id, timeoutMs = null) {
+// older job or no job at all (CLIENT.md sections 5 and 9). Keep the longest
+// ceiling advertised for this job, measured from the original start time.
+async function waitForJob(entry, accepted, timeoutMs = null) {
   const href = follow(entry, 'job');
   const start = Date.now();
+  const id = accepted.id;
+  let advertisedMs = advertisedTimeoutMs(accepted);
 
   for (;;) {
     await new Promise((r) => setTimeout(r, 10000));
     const job = await request(href);
 
-    const matches = id && job?.properties?.id === id;
-    const staleAfterSeconds = matches ? job.properties.staleAfterSeconds : null;
-    const budgetMs = timeoutMs ??
-      (staleAfterSeconds != null ? staleAfterSeconds * 1000 + jobWaitBufferMs : fallbackTimeoutMs);
+    const matches = id && job?.properties?.id === id && job.properties.state !== 'none';
+    if (matches) advertisedMs = Math.max(advertisedMs, advertisedTimeoutMs(job.properties));
+    const budgetMs = timeoutMs ?? (advertisedMs || fallbackTimeoutMs);
     if (Date.now() - start > budgetMs) {
       throw new Error('gave up waiting for the job');
     }
     if (!matches) continue;
 
     const s = job.properties.state;
-    if (s === 'none') continue;
     if (s !== 'running') {
       console.log(`job ${s}${job.properties.error ? ': ' + job.properties.error : ''}`);
       return job;
@@ -226,7 +205,7 @@ async function run(name, confirm, holderRel) {
   const result = await perform(act, confirm);
   console.log(`${name}: ${result.properties?.state ?? 'ok'}`);
 
-  if (result.properties?.state === 'running') return waitForJob(entry, result.properties.id);
+  if (result.properties?.state === 'running') return waitForJob(entry, result.properties);
   return result;
 }
 
