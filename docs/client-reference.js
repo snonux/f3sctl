@@ -153,14 +153,13 @@ const jobWaitBufferMs = 60 * 1000;
 // early.
 const fallbackTimeoutMs = 25 * 60 * 1000;
 
-// waitForJob polls until the job stops running.
+// waitForJob polls until the job accepted by the POST stops running.
 //
-// It tolerates the job resource knowing nothing: relayd load-balances pi0 and
-// pi1, so the poll may land on the node that did not run the job (CLIENT.md
-// section 9). Host state is the reliable completion signal; the job is how you
-// learn *why* something failed.
+// relayd balances requests between pi0 and pi1, so a poll can return an
+// older job or no job at all (CLIENT.md sections 5 and 9). Treat either as
+// no news and keep checking the fallback timeout.
 //
-// The poll budget is derived from each response's own "staleAfterSeconds"
+// The poll budget is derived from each matching job's "staleAfterSeconds"
 // property -- the answering node's coordination.Manager.StaleCeiling(),
 // itself derived from that node's configured UnmuteTimeout server-side (see
 // kz0) -- recomputed every poll rather than fixed once, so it self-corrects
@@ -176,7 +175,7 @@ const fallbackTimeoutMs = 25 * 60 * 1000;
 // jobWaitTimeout for the Go client's equivalent). An explicit timeoutMs still
 // overrides this outright; fallbackTimeoutMs is the last resort against a
 // server too old to advertise staleAfterSeconds.
-async function waitForJob(entry, timeoutMs = null) {
+async function waitForJob(entry, id, timeoutMs = null) {
   const href = follow(entry, 'job');
   const start = Date.now();
 
@@ -184,14 +183,16 @@ async function waitForJob(entry, timeoutMs = null) {
     await new Promise((r) => setTimeout(r, 10000));
     const job = await request(href);
 
-    const staleAfterSeconds = job.properties?.staleAfterSeconds;
+    const matches = id && job?.properties?.id === id;
+    const staleAfterSeconds = matches ? job.properties.staleAfterSeconds : null;
     const budgetMs = timeoutMs ??
       (staleAfterSeconds != null ? staleAfterSeconds * 1000 + jobWaitBufferMs : fallbackTimeoutMs);
     if (Date.now() - start > budgetMs) {
       throw new Error('gave up waiting for the job');
     }
+    if (!matches) continue;
 
-    const s = job.properties?.state;
+    const s = job.properties.state;
     if (s === 'none') continue;
     if (s !== 'running') {
       console.log(`job ${s}${job.properties.error ? ': ' + job.properties.error : ''}`);
@@ -225,7 +226,7 @@ async function run(name, confirm, holderRel) {
   const result = await perform(act, confirm);
   console.log(`${name}: ${result.properties?.state ?? 'ok'}`);
 
-  if (result.properties?.state === 'running') return waitForJob(entry);
+  if (result.properties?.state === 'running') return waitForJob(entry, result.properties.id);
   return result;
 }
 

@@ -18,23 +18,74 @@ async function invoke(plug, fields, ...args) {
     '/switch': { actions: [{ name, method: 'POST', href: '/cut', fields }] },
     '/cut': { properties: { state: 'off' } },
   };
-  const result = { posts: [], errors: [], code: 0 };
+  return invokeCLI([name, ...args], pages);
+}
+
+async function invokeCLI(args, pages, polls = []) {
+  const result = { posts: [], logs: [], errors: [], code: 0 };
+  let now = 0;
   await runInNewContext(client, {
     URL, URLSearchParams,
+    Date: { now: () => now },
+    setTimeout(callback, ms) { now += ms; callback(); },
     process: {
-      argv: ['node', 'client-reference.js', name, ...args],
+      argv: ['node', 'client-reference.js', ...args],
       env: { F3SCTL_URL: 'https://test.invalid/', F3SCTL_KEY: 'fake' },
       exit(code) { result.code = code; },
     },
-    console: { log() {}, error(message) { result.errors.push(message); } },
+    console: {
+      log(message) { result.logs.push(message); },
+      error(message) { result.errors.push(message); },
+    },
     async fetch(url, { method, body }) {
       const path = new URL(url).pathname;
       if (method === 'POST') result.posts.push({ path, body });
-      return { ok: true, status: 200, json: async () => pages[path] };
+      if (path === '/poll') {
+        assert.ok(polls.length, 'unexpected extra poll');
+        return { ok: true, status: 200, json: async () => ({ properties: polls.shift() }) };
+      }
+      return { ok: true, status: path === '/start' ? 202 : 200, json: async () => pages[path] };
     },
   });
   return result;
 }
+
+function powerOn(polls) {
+  return invokeCLI(['on'], {
+    '/': { properties: { apiVersion: 1 }, links: [
+      { rel: ['power'], href: '/folder' }, { rel: ['job'], href: '/poll' },
+    ] },
+    '/folder': { actions: [{ name: 'power-on', method: 'POST', href: '/start' }] },
+    '/start': { properties: { id: 'mine', state: 'running' } },
+  }, polls);
+}
+
+test('power-on reports only the job accepted by the POST', async () => {
+  const result = await powerOn([
+    { id: 'old', state: 'failed', error: 'other job' },
+    ...Array(6).fill({ state: 'none' }),
+    // At 80 seconds this other job's deadline has already passed.
+    { id: 'old', state: 'running', staleAfterSeconds: 10 },
+    { state: 'failed', error: 'missing ID' },
+    { id: 'mine', state: 'done' },
+  ]);
+  assert.deepEqual(result.logs, ['power-on: running', 'job done']);
+  assert.equal(result.code, 0);
+});
+
+test('power-on reports a matching failure', async () => {
+  const result = await powerOn([{ id: 'mine', state: 'failed', error: 'wake failed' }]);
+  assert.deepEqual(result.logs, ['power-on: running', 'job failed: wake failed']);
+});
+
+test('an unrelated job cannot extend the 25-minute fallback timeout', async () => {
+  const result = await powerOn(Array(151).fill({
+    id: 'old', state: 'running', staleAfterSeconds: 3600,
+  }));
+  assert.deepEqual(result.errors, ['gave up waiting for the job']);
+  assert.deepEqual(result.logs, ['power-on: running']);
+  assert.equal(result.code, 1);
+});
 
 for (const plug of ['ac', 'fans']) {
   test(`${plug}-off shows the warning and makes no POST without confirmation`, async () => {
