@@ -27,6 +27,10 @@ type fakeMonitoringAPI struct {
 	gwErr map[string]string // gateway -> unreadable reason
 	// sticky gateways ignore a change: a partial success.
 	sticky map[string]bool
+	// inlineMonitoring serves gateway state on the parent without a link.
+	inlineMonitoring bool
+	// failMonitoring answers the advertised monitoring GET with 502.
+	failMonitoring bool
 	// failPost answers the action with 502, as the server does when the
 	// engine's SSH round trips fail outright.
 	failPost bool
@@ -58,8 +62,17 @@ func (f *fakeMonitoringAPI) handle(w http.ResponseWriter, r *http.Request) {
 			Links:      []Link{{Rel: []string{"gogios"}, Href: "/gogios"}},
 		})
 	case "/gogios":
+		if f.inlineMonitoring {
+			writeEntity(w, f.monitoring())
+			return
+		}
 		writeEntity(w, Entity{Links: []Link{{Rel: []string{"monitoring"}, Href: "/monitoring"}}})
 	case "/monitoring":
+		if f.failMonitoring {
+			w.WriteHeader(http.StatusBadGateway)
+			writeEntity(w, Entity{Properties: map[string]any{"message": "gateway probe failed"}})
+			return
+		}
 		writeEntity(w, f.monitoring())
 	case "/monitoring/mute", "/monitoring/unmute":
 		f.posts = append(f.posts, r.URL.Path)
@@ -148,6 +161,34 @@ func (f *fakeMonitoringAPI) advertises(href string) bool {
 		}
 	}
 	return false
+}
+
+func TestRunMonitoringStatusReportsFailedLink(t *testing.T) {
+	api := newFakeMonitoringAPI(t)
+	api.failMonitoring = true
+	c, out := newCapturingClient(t, api.srv.URL, "k")
+
+	err := Run(context.Background(), c, []string{"monitoring", "status"}, false)
+	if err == nil || !strings.Contains(err.Error(), "gateway probe failed") {
+		t.Fatalf("Run(monitoring status) = %v, want gateway probe failed", err)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("unexpected status output on failure: %q", got)
+	}
+}
+
+func TestRunMonitoringStatusUsesParentWithoutLink(t *testing.T) {
+	api := newFakeMonitoringAPI(t)
+	api.inlineMonitoring = true
+	api.muted["blowfish"] = true
+	c, out := newCapturingClient(t, api.srv.URL, "k")
+
+	if err := Run(context.Background(), c, []string{"monitoring", "status"}, false); err != nil {
+		t.Fatalf("Run(monitoring status): %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, "blowfish: MUTED") {
+		t.Errorf("output = %q, want the parent's gateway state", got)
+	}
 }
 
 // TestRunMonitoringStatusListsTheAvailableActions drives showMonitoring end

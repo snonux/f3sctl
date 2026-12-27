@@ -254,11 +254,9 @@ func (c *Client) show(ctx context.Context, view followUpView) error {
 	}
 }
 
-// resolveHolder walks a noun's rel chain from the root and returns the
-// entity to look the noun's actions up on. Silence about a broken chain is
-// deliberate -- the caller's ActionForVerb miss renders the state it was
-// judged against -- the same tolerated-degradation the single-hop version
-// this replaced had. See runAction.
+// resolveHolder walks a noun's rel chain from the root. Older servers may
+// omit a link and serve the state and actions on the current entity. Once
+// a link is advertised, failure to fetch it is an error.
 func (c *Client) resolveHolder(ctx context.Context, root Entity, noun string) (Entity, error) {
 	entity := root
 	for _, rel := range nounHolderPath[noun] {
@@ -267,7 +265,7 @@ func (c *Client) resolveHolder(ctx context.Context, root Entity, noun string) (E
 		}
 		e, err := c.Follow(ctx, entity, rel)
 		if err != nil {
-			break
+			return Entity{}, fmt.Errorf("fetch %s: %w", rel, err)
 		}
 		entity = e
 	}
