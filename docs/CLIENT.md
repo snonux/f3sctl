@@ -563,6 +563,12 @@ in that state the `ping` flags in `/status` are not evidence of an idle rack
 either, so do not present it as one. This is why §6 says to render the title as
 given instead of writing your own.
 
+In the reference client, run `fans-off` or `ac-off` without flags first.
+If the server requires confirmation, the client prints the field title and
+exits without sending a POST. Read the warning and repeat the command with
+`--confirm` only if you accept the risk. When the server offers no fields,
+the plain command proceeds without sending `force`.
+
 **`fans-off` (and likewise `ac-off`) is judged twice, on two different
 budgets, and they can disagree.** The `force` field's presence is decided by a
 cheap single-probe snapshot taken once for the whole response; the plug switch

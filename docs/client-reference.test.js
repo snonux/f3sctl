@@ -1,0 +1,66 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { test } = require('node:test');
+const { runInNewContext } = require('node:vm');
+
+const client = readFileSync(require.resolve('./client-reference.js'), 'utf8');
+const title = 'f1 could not be probed, so assumed running';
+const guard = [{ name: 'force', type: 'checkbox', required: true, value: false, title }];
+
+// Run the CLI from discovery through submission, with no network or real key.
+async function invoke(plug, fields, ...args) {
+  const name = `${plug}-off`;
+  const pages = {
+    '/': { properties: { apiVersion: 1 }, links: [{ rel: ['ac-control'], href: '/folder' }] },
+    '/folder': { links: [{ rel: [plug], href: '/switch' }] },
+    '/switch': { actions: [{ name, method: 'POST', href: '/cut', fields }] },
+    '/cut': { properties: { state: 'off' } },
+  };
+  const result = { posts: [], errors: [], code: 0 };
+  await runInNewContext(client, {
+    URL, URLSearchParams,
+    process: {
+      argv: ['node', 'client-reference.js', name, ...args],
+      env: { F3SCTL_URL: 'https://test.invalid/', F3SCTL_KEY: 'fake' },
+      exit(code) { result.code = code; },
+    },
+    console: { log() {}, error(message) { result.errors.push(message); } },
+    async fetch(url, { method, body }) {
+      const path = new URL(url).pathname;
+      if (method === 'POST') result.posts.push({ path, body });
+      return { ok: true, status: 200, json: async () => pages[path] };
+    },
+  });
+  return result;
+}
+
+for (const plug of ['ac', 'fans']) {
+  test(`${plug}-off shows the warning and makes no POST without confirmation`, async () => {
+    const result = await invoke(plug, guard);
+    assert.deepEqual(result.posts, []);
+    assert.equal(result.code, 1);
+    assert.ok(result.errors.join('\n').includes(title));
+    assert.match(result.errors.join('\n'), /--confirm/);
+  });
+
+  test(`${plug}-off --confirm explicitly accepts the required checkbox`, async () => {
+    const result = await invoke(plug, guard, '--confirm');
+    assert.equal(result.code, 0);
+    assert.ok(result.errors.join('\n').includes(title));
+    assert.deepEqual(result.posts, [{ path: '/cut', body: 'force=true' }]);
+  });
+
+  test(`${plug}-off on a cold rack submits without force`, async () => {
+    const result = await invoke(plug);
+    assert.equal(result.code, 0);
+    assert.deepEqual(result.posts, [{ path: '/cut', body: undefined }]);
+  });
+
+  test(`${plug}-off rejects ambiguous confirmation`, async () => {
+    const result = await invoke(plug, guard, '--confirm', 'false');
+    assert.deepEqual(result.posts, []);
+    assert.equal(result.code, 2);
+  });
+}

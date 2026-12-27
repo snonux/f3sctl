@@ -87,13 +87,14 @@ function action(entity, name) {
 
 // perform invokes an action, filling its fields generically. Nothing here
 // knows what any particular field means; `confirm` decides whether a required
-// checkbox is ticked, and the field's own title is what a UI would show.
+// checkbox is ticked, and the field's own title explains the risk.
 async function perform(act, confirm = false) {
   const fields = {};
   for (const f of act.fields ?? []) {
     fields[f.name] = f.type === 'checkbox' ? String(confirm) : String(f.value ?? '');
-    if (f.required && f.type === 'checkbox' && !confirm) {
-      throw new Error(`"${act.name}" needs confirmation: ${f.title}`);
+    if (f.required && f.type === 'checkbox') {
+      console.error(f.title);
+      if (!confirm) throw new Error(`To proceed, repeat "${act.name}" with --confirm.`);
     }
   }
   return request(act.href, act.method, Object.keys(fields).length ? fields : null);
@@ -335,6 +336,16 @@ async function selftest() {
     'mute is offered unless every gateway is known muted');
 }
 
+function plugOff(plug) {
+  const args = process.argv.slice(3);
+  const confirm = args.length === 1 && args[0] === '--confirm';
+  if (args.length && !confirm) {
+    console.error(`usage: client-reference.js ${plug}-off [--confirm]`);
+    return process.exit(2);
+  }
+  return run(`${plug}-off`, confirm, `ac-control/${plug}`);
+}
+
 const commands = {
   status: showStatus,
   on: () => run('power-on', undefined, 'power'),
@@ -347,9 +358,9 @@ const commands = {
   'monitoring-mute': () => run('monitoring-mute', undefined, 'gogios/monitoring'),
   'monitoring-unmute': () => run('monitoring-unmute', undefined, 'gogios/monitoring'),
   'fans-on': () => run('fans-on', undefined, 'ac-control/fans'),
-  'fans-off': () => run('fans-off', true, 'ac-control/fans'),
+  'fans-off': () => plugOff('fans'),
   'ac-on': () => run('ac-on', undefined, 'ac-control/ac'),
-  'ac-off': () => run('ac-off', true, 'ac-control/ac'),
+  'ac-off': () => plugOff('ac'),
   selftest,
 };
 
