@@ -16,6 +16,7 @@ import (
 
 	"git.buetow.org/f3sctl/internal"
 	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
 	"git.buetow.org/f3sctl/internal/power"
 )
 
@@ -338,12 +339,12 @@ func parsePowerArgs(args []string) (sp powerSpelling, ok bool) {
 		// guests down without their hosts is not a thing this tool does.
 		case (args[0] == targetHosts || args[0] == targetVMs) && args[1] == "on":
 			return powerSpelling{verb: "on", target: args[0]}, true
-		case isPowerVerb(args[0]):
-			// A verb where a host name belongs: `power off on`, `power status
-			// on`. Deliberately matched and rejected here, rather than falling
-			// into the per-host case below, so it is reported as the malformed
-			// spelling it is rather than as `unknown host "off"`.
 		case args[1] == "on" || args[1] == "off":
+			// An empty target denotes the whole rack after parsing. Reserved
+			// names are only valid in the group spellings matched above.
+			if inventory.ValidateHostName(args[0]) != nil {
+				return powerSpelling{}, false
+			}
 			return powerSpelling{verb: args[1], target: args[0]}, true
 		}
 	}
@@ -397,9 +398,9 @@ func powerActionForSpelling(sp powerSpelling) powerAction {
 		return rackOp(powerEngine.OffAll)
 	case sp.target == "all" && sp.verb == "cycle":
 		return rackOp(powerEngine.CycleAll)
-	case sp.target == targetHosts:
+	case sp.target == targetHosts && sp.verb == "on":
 		return rackOp(powerEngine.OnHostsOnly)
-	case sp.target == targetVMs:
+	case sp.target == targetVMs && sp.verb == "on":
 		return rackOp(powerEngine.StartVMs)
 	case sp.verb == "on":
 		return hostOp(powerEngine.OnHost, sp.target)

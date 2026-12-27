@@ -875,14 +875,35 @@ func TestPowerActionForCoversEveryAcceptedSpelling(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"onn"}, {"on", "off"}, {"all"}, {"f0"}, {"status", "f0"},
 		{"on", "f3"}, {"off", "f2"}, {"all", "on", "off"},
-		// A verb where a host name belongs, the two spellings the doc comment
-		// on the isPowerVerb branch (cli.go) actually cites as motivating
-		// examples -- kept alongside {"on", "off"} above rather than just it.
+		// A verb where a host name belongs.
 		{"off", "on"}, {"status", "on"},
 	} {
 		if _, err := powerActionFor(args); err == nil {
 			t.Errorf("powerActionFor(%v) accepted a spelling nothing documents", args)
 		}
+	}
+}
+
+func TestPowerActionForRejectsMalformedTargets(t *testing.T) {
+	for _, args := range [][]string{
+		{"hosts", "off"}, {"vms", "off"},
+		{"", "on"}, {"", "off"},
+		{"cycle", "on"}, {"power", "off"}, {"fans", "off"}, {"ac", "on"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			act, err := powerActionFor(args)
+			if err == nil || !strings.Contains(err.Error(), "unknown power command") {
+				t.Errorf("powerActionFor(%q) error = %v, want unknown power command", args, err)
+			}
+			spy := &spyEngine{}
+			if act != nil {
+				t.Errorf("powerActionFor(%q) returned an action", args)
+				_ = act(context.Background(), spy, io.Discard)
+			}
+			if len(spy.calls) != 0 {
+				t.Errorf("calls = %v, want none", spy.calls)
+			}
+		})
 	}
 }
 
