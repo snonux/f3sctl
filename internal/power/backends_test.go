@@ -392,6 +392,45 @@ func TestOffExportsZusbBeforeAnyHostIsPoweredOff(t *testing.T) {
 	}
 }
 
+func TestOffAbortsWhenNFSInspectionFails(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		failAt int
+	}{
+		{"initial listing", 1},
+		{"recheck after failed unmount", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shelly := powertest.NewFakeShelly(t, true)
+			eng := testEngine(t, shelly, "f0")
+			power := &fakePower{onPowerOff: trackedLiveness(t, eng, "f0")}
+			eng.power = power
+			eng.zusb = &fakeZusb{}
+			eng.nfs = &fakeNFS{unmountErr: map[string]error{"/mnt/nfs": errors.New("busy")}}
+			listErr := errors.New("mount: inspection failed")
+			calls := 0
+			eng.nfsMounts = func(context.Context) ([]string, error) {
+				calls++
+				if calls == tc.failAt {
+					return nil, listErr
+				}
+				return []string{"/mnt/nfs"}, nil
+			}
+
+			var log bytes.Buffer
+			if err := eng.Off(context.Background(), &log); !errors.Is(err, listErr) {
+				t.Errorf("power off = %v, want inspection failure %v", err, listErr)
+			}
+			if got := power.calls(); len(got) != 0 {
+				t.Errorf("PowerOff calls = %v, want none", got)
+			}
+			if got := shelly.SetCalls(); len(got) != 0 {
+				t.Errorf("Switch.Set calls = %v, want none", got)
+			}
+		})
+	}
+}
+
 // TestOffAbortsWhenNFSWontUnmount is the negative test for the cheapest
 // possible place to stop: a local NFS mount that will not let go must abort
 // the whole shutdown before the zusb pre-flight or any host is touched.

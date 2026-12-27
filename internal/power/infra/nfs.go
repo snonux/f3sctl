@@ -22,6 +22,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -107,27 +108,27 @@ var MountPath = sync.OnceValue(func() string {
 // test drive this with a stub binary directly, without relying on PATH or on
 // MountPath's own process-wide, once-only caching.
 //
-// A non-zero exit means "nothing of that type is mounted" on some of the
-// BSDs here, so that is treated as an empty list rather than a failure.
-// Failing to run mount(8) at all is a different matter and is reported: it is
-// not evidence that nothing is mounted, and an empty list here would let a
-// caller's shutdown proceed with the NFS share still mounted locally -- the
-// exact hung mount and lost writes checkLocalNFS (internal/power) exists to
-// prevent. The two are told apart by errors.As against *exec.ExitError: that
-// type means mount(8) ran and exited non-zero, anything else means it never
-// got to run at all (not found, not executable, fork failed).
+// Some BSDs report no matching mounts with a silent exit 1. Any other
+// failure leaves the mount state unknown and must block shutdown.
 func bsdNFSMounts(ctx context.Context, bin string) ([]string, error) {
 	if bin == "" {
 		return nil, errors.New("mount(8) not found")
 	}
 	out, err := exec.CommandContext(ctx, bin, "-t", "nfs").Output()
-	if err != nil {
-		if errors.As(err, new(*exec.ExitError)) {
-			return nil, nil
-		}
+	if err == nil {
+		return parseBSDMountOutput(string(out)), nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
 		return nil, err
 	}
-	return parseBSDMountOutput(string(out)), nil
+	if exitErr.ExitCode() == 1 && len(out) == 0 && len(exitErr.Stderr) == 0 {
+		return nil, nil
+	}
+	if diagnostic := strings.TrimSpace(string(exitErr.Stderr)); diagnostic != "" {
+		return nil, fmt.Errorf("mount -t nfs: %w: %s", err, diagnostic)
+	}
+	return nil, err
 }
 
 // umountCandidates are where umount(8) lives, most likely first.

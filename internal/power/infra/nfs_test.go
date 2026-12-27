@@ -65,20 +65,15 @@ func TestParseBSDMountOutputEmpty(t *testing.T) {
 	}
 }
 
-// TestBSDNFSMountsToldApartFromAnUnrunnableMount pins the fix this codebase
-// already carries a scar for: a non-zero exit from mount(8) (it ran, and
-// said "nothing of this type is mounted") must be treated as an empty list,
-// but mount(8) not being runnable at all must be reported as an error rather
-// than silently read the same way -- an empty list there would let a caller
-// proceed with an NFS share that is, for all this machine actually knows,
-// still mounted.
+// Only a silent exit 1 can stand for an empty list on a non-zero exit.
+// Treating a failed inspection as empty would let shutdown proceed.
 //
 // bsdNFSMounts takes bin as an explicit argument (the same seam Ping uses
 // for ping(8)), so each case drives it directly with a stub binary path
 // rather than manipulating PATH -- which would also race MountPath's
 // process-wide sync.OnceValue cache across subtests.
 func TestBSDNFSMountsToldApartFromAnUnrunnableMount(t *testing.T) {
-	t.Run("mount ran and exited non-zero: empty, not an error", func(t *testing.T) {
+	t.Run("silent exit 1: empty, not an error", func(t *testing.T) {
 		bin := writeStubMount(t, "#!/bin/sh\nexit 1\n")
 		got, err := bsdNFSMounts(context.Background(), bin)
 		if err != nil {
@@ -88,6 +83,30 @@ func TestBSDNFSMountsToldApartFromAnUnrunnableMount(t *testing.T) {
 			t.Errorf("bsdNFSMounts = %v, want none", got)
 		}
 	})
+
+	for _, tc := range []struct {
+		name, script string
+		exitCode     int
+		diagnostic   string
+	}{
+		{"failed", "echo 'inspection failed' >&2\nexit 2", 2, "inspection failed"},
+		{"silent failure", "exit 2", 2, ""},
+		{"diagnostic on exit 1", "echo 'permission denied' >&2\nexit 1", 1, "permission denied"},
+		{"partial listing", "echo 'server:/export on /mnt/nfs (nfs)'\nexit 1", 1, ""},
+		{"signalled", "kill -TERM $$", -1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := writeStubMount(t, "#!/bin/sh\n"+tc.script+"\n")
+			got, err := bsdNFSMounts(context.Background(), bin)
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != tc.exitCode {
+				t.Fatalf("bsdNFSMounts = %v, %v, want exit error with code %d", got, err, tc.exitCode)
+			}
+			if len(got) != 0 || !strings.Contains(err.Error(), tc.diagnostic) {
+				t.Errorf("bsdNFSMounts = %v, %v, want no mounts and diagnostic %q", got, err, tc.diagnostic)
+			}
+		})
+	}
 
 	t.Run("mount ran and printed a mount: parsed", func(t *testing.T) {
 		bin := writeStubMount(t, "#!/bin/sh\necho '10.20.0.138:/tank/media on /mnt/media (nfs)'\n")

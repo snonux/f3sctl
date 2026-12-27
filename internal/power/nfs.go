@@ -52,7 +52,10 @@ func (e *Engine) checkLocalNFS(ctx context.Context, log io.Writer) error {
 		// branch controls this re-check too, rather than racing the real mount
 		// table of whatever machine runs the test.
 		still, lerr := e.localMounts(ctx)
-		if lerr == nil && !slices.Contains(still, mp) {
+		if lerr != nil {
+			return fmt.Errorf("rechecking local NFS mounts after failing to unmount %s (%s): %w", mp, out, lerr)
+		}
+		if !slices.Contains(still, mp) {
 			fmt.Fprintf(log, "  %s was already unmounted\n", mp)
 			continue
 		}
