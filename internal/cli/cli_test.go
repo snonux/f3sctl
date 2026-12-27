@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -128,7 +129,7 @@ func TestRunHonoursTheCallersContext(t *testing.T) {
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			shelly := powertest.NewFakeShelly(t, false)
-			cfg := withReadableIdentity(t, powerConfig(t, shelly))
+			cfg := localWakeConfig(t, shelly)
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
@@ -587,7 +588,7 @@ func TestParseGlobalFlagsConsumesForce(t *testing.T) {
 	}
 }
 
-// powerConfig is testConfig with what the wake path needs to run to completion.
+// powerConfig is the base inventory for wake routing and host selection.
 //
 // Two f-hosts, because f0 and f2 are what tell the three wake spellings apart:
 // `power on` takes the power group (f0, no f2), `power all on` every f-host,
@@ -596,26 +597,47 @@ func TestParseGlobalFlagsConsumesForce(t *testing.T) {
 // out of the machine -- UDP to a discard port nobody listens on, needing no
 // privileges and reaching no host.
 //
-// Everything else on that path is inert with this inventory: no RoleCluster
-// hosts, so UnmuteGogios's wait for the k3s nodes returns immediately, and no
-// RoleGateway hosts, so it has nobody to SSH to.
+// Port zero keeps the SSH readiness probe on a silent loopback endpoint
+// unless localWakeConfig supplies a listener.
 func powerConfig(t *testing.T, s *powertest.FakeShelly) config.Config {
 	t.Helper()
 	cfg := testConfig(t, s)
+	cfg.UnmuteTimeout = config.Duration(2 * time.Second)
 	cfg.Inventory.Broadcast = "127.0.0.1"
 	cfg.Inventory.Hosts = []inventory.Host{
-		{Name: "f0", Role: inventory.RoleF, IP: fHostIP, MAC: "00:11:22:33:44:50", SSHPort: 22, SSHUser: "f3sctl"},
-		{Name: "f2", Role: inventory.RoleF, IP: fHostIP, MAC: "00:11:22:33:44:53", SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
+		{Name: "f0", Role: inventory.RoleF, IP: "127.0.0.1", MAC: "00:11:22:33:44:50", SSHUser: "f3sctl"},
+		{Name: "f2", Role: inventory.RoleF, IP: "127.0.0.1", MAC: "00:11:22:33:44:53", SSHUser: "f3sctl", Standalone: true},
 	}
 	return cfg
 }
 
-// withReadableIdentity gives cfg a readable (if bogus) f3sctl SSH key, as on
-// pi0/pi1: a wake that starts the k3s guests refuses, or goes through the
-// API, without one (startsGuests), so a test of the local wake needs it.
-func withReadableIdentity(t *testing.T, cfg config.Config) config.Config {
+// localWakeConfig lets the CLI resolve a readable test key and confirm guest
+// starts without cluster probes. Both hosts answer the bare TCP readiness
+// check, so a mistaken vm-start on standalone f2 is visible in the log too.
+func localWakeConfig(t *testing.T, s *powertest.FakeShelly) config.Config {
 	t.Helper()
+	cfg := powerConfig(t, s)
 	cfg.SSHIdentity = configWithIdentity(t, true).SSHIdentity
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	for i := range cfg.Inventory.Hosts {
+		cfg.Inventory.Hosts[i].SSHPort = listener.Addr().(*net.TCPAddr).Port
+	}
+
+	dir := t.TempDir()
+	const ssh = `#!/bin/sh
+case "$*" in
+    *" vm-start") echo vm-start ;;
+    *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(ssh), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
 	return cfg
 }
 
@@ -760,7 +782,7 @@ func TestIsShutdownAgreesWithPowerActionFor(t *testing.T) {
 // then a magic packet to every host of the power group -- which excludes f2.
 func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	cfg := withReadableIdentity(t, powerConfig(t, shelly))
+	cfg := localWakeConfig(t, shelly)
 
 	out, _, err := runCLI(t, cfg, hostsUp(), "power", "on")
 	if err != nil {
@@ -775,6 +797,9 @@ func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 	if strings.Contains(out, "magic packet to f2") {
 		t.Errorf("output = %q, want f2 left alone: it is not in the power group", out)
 	}
+	if !strings.Contains(out, "f0: vm-start") {
+		t.Errorf("output = %q, want f0's guest started", out)
+	}
 }
 
 // TestPowerAllOnWakesEveryFHost pins that the two-word group spelling still
@@ -782,7 +807,7 @@ func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 // to be silently confused with.
 func TestPowerAllOnWakesEveryFHost(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	cfg := withReadableIdentity(t, powerConfig(t, shelly))
+	cfg := localWakeConfig(t, shelly)
 
 	out, _, err := runCLI(t, cfg, hostsUp(), "power", "all", "on")
 	if err != nil {
@@ -795,6 +820,9 @@ func TestPowerAllOnWakesEveryFHost(t *testing.T) {
 		if !strings.Contains(out, "magic packet to "+host) {
 			t.Errorf("output = %q, want %s woken too", out, host)
 		}
+	}
+	if !strings.Contains(out, "f0: vm-start") || strings.Contains(out, "f2: vm-start") {
+		t.Errorf("output = %q, want only f0's guest started", out)
 	}
 }
 

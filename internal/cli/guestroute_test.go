@@ -67,7 +67,7 @@ func TestPowerHostsOnNeedsNoKey(t *testing.T) {
 	cfg := powerConfig(t, shelly)
 	lab := labConfig(t, srv.URL, "secret")
 	cfg.APIURL, cfg.APIKeyFile = lab.APIURL, lab.APIKeyFile
-	// powerConfig's f0 sits on an unrouted address, so its sshd never
+	// powerConfig's f0 has no loopback listener, so its sshd never
 	// answers; a short budget ends the wait soon after the fans and packets
 	// this test is about, as an incomplete wake naming f0.
 	cfg.UnmuteTimeout = config.Duration(50 * time.Millisecond)
