@@ -110,10 +110,11 @@ func TestCARPQuiesceSucceedsWhenDevdIsAlreadyStopped(t *testing.T) {
 	if err := runCARPQuiesce(); err != nil {
 		t.Fatalf("runCARPQuiesce with devd already stopped: %v", err)
 	}
-	for _, ran := range f.ran {
-		if ran == "service devd stop" {
-			t.Error("stopped devd although it was not running")
-		}
+	if !slices.Contains(f.ran, "service devd status") {
+		t.Errorf("ran %v, want service devd status", f.ran)
+	}
+	if slices.Contains(f.ran, "service devd stop") {
+		t.Error("stopped devd although it was not running")
 	}
 }
 
