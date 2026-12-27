@@ -24,7 +24,7 @@ async function invoke(plug, fields, ...args) {
 async function invokeCLI(args, pages, polls = []) {
   const result = { posts: [], logs: [], errors: [], code: 0 };
   let now = 0;
-  await runInNewContext(client, {
+  const context = {
     URL, URLSearchParams,
     Date: { now: () => now },
     setTimeout(callback, ms) { now += ms; callback(); },
@@ -46,8 +46,9 @@ async function invokeCLI(args, pages, polls = []) {
       }
       return { ok: true, status: path === '/start' ? 202 : 200, json: async () => pages[path] };
     },
-  });
-  return result;
+  };
+  await runInNewContext(client, context);
+  return { ...result, waitForJob: context.waitForJob };
 }
 
 function powerOn(polls, staleAfterSeconds) {
@@ -116,6 +117,27 @@ test('a matching poll can supply a missing deadline that survives unrelated resp
   assert.equal(result.logs.at(-1), 'job done');
 });
 
+// The CLI has no timeout flag. Load it with a command that leaves all polls
+// untouched, then call waitForJob directly with the same fake clock and fetch.
+async function pollWithTimeout(polls, timeoutMs, staleAfterSeconds) {
+  const { waitForJob } = await plugStatus([], polls);
+  const entry = { links: [{ rel: ['job'], href: '/poll' }] };
+  return waitForJob(entry, { id: 'mine', staleAfterSeconds }, timeoutMs);
+}
+
+test('an explicit timeout overrides the fallback deadline', async () => {
+  const polls = [{ state: 'none' }, { id: 'mine', state: 'done' }];
+  await assert.rejects(pollWithTimeout(polls, 10000), /gave up waiting for the job/);
+  assert.equal(polls.length, 0);
+});
+
+test('an explicit timeout can extend the advertised deadline', async () => {
+  // The advertised 10 seconds plus one minute of slack expires before poll eight.
+  const polls = [...Array(7).fill({ state: 'none' }), { id: 'mine', state: 'done' }];
+  const job = await pollWithTimeout(polls, 80000, 10);
+  assert.equal(job.properties.state, 'done');
+});
+
 test('invalid ceilings leave the fallback and accepted deadlines intact', async () => {
   for (const invalid of ['3600', 'bad', 0, -1, NaN, Infinity, Number.MAX_VALUE]) {
     const polls = Array(151).fill({ state: 'none' });
@@ -160,11 +182,11 @@ for (const plug of ['ac', 'fans']) {
 }
 
 // Mirror TestRunStatusShowsAnUnreportedPlugAsUnknown in internal/client.
-function plugStatus(entities) {
+function plugStatus(entities, polls) {
   return invokeCLI(['status'], {
     '/': { properties: { apiVersion: 1 }, links: [{ rel: ['status'], href: '/readings' }] },
     '/readings': { entities },
-  });
+  }, polls);
 }
 
 for (const [name, fans, ac, wantFans, wantAC] of [
