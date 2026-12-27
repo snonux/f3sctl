@@ -3,6 +3,7 @@ package inventory
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -43,12 +44,12 @@ func TestShutdownOrderPutsStorageMasterLast(t *testing.T) {
 	}
 }
 
-// TestPowerGroupExcludesF3 keeps f3 out of the cluster-wide operations: it runs
+// TestPowerGroupExcludesF3 keeps f2 out of the cluster-wide operations: it runs
 // a standalone Rocky VM, is not part of k3s, and is addressed explicitly.
 func TestPowerGroupExcludesF3(t *testing.T) {
 	for _, h := range Default().PowerGroup() {
-		if h.Name == "f3" {
-			t.Error("f3 must not be in the power group")
+		if h.Name == "f2" {
+			t.Error("f2 must not be in the power group")
 		}
 	}
 }
@@ -85,7 +86,7 @@ func TestGatewaysUseMeshAddresses(t *testing.T) {
 	}
 }
 
-// TestShutdownOrderAllCoversEveryFHost pins that `power all off` reaches f3,
+// TestShutdownOrderAllCoversEveryFHost pins that `power all off` reaches f2,
 // which is the entire reason the group exists.
 func TestShutdownOrderAllCoversEveryFHost(t *testing.T) {
 	order := Default().ShutdownOrderAll()
@@ -97,12 +98,12 @@ func TestShutdownOrderAllCoversEveryFHost(t *testing.T) {
 
 	var seenF3 bool
 	for _, h := range order {
-		if h.Name == "f3" {
+		if h.Name == "f2" {
 			seenF3 = true
 		}
 	}
 	if !seenF3 {
-		t.Error("f3 missing from ShutdownOrderAll; `power all off` would leave it running")
+		t.Error("f2 missing from ShutdownOrderAll; `power all off` would leave it running")
 	}
 }
 
@@ -111,7 +112,7 @@ func TestShutdownOrderAllCoversEveryFHost(t *testing.T) {
 //
 // Taking the CARP storage master first fails the VIP onto a host that is itself
 // about to be shut down, which wedged f1 on 2026-08-08. That hazard does not
-// care whether f3 is in the list.
+// care whether f2 is in the list.
 func TestShutdownOrderAllStillEndsWithTheStorageMaster(t *testing.T) {
 	order := Default().ShutdownOrderAll()
 	if last := order[len(order)-1]; !last.IsStorageMaster() {
@@ -120,7 +121,7 @@ func TestShutdownOrderAllStillEndsWithTheStorageMaster(t *testing.T) {
 }
 
 // TestEveryFHostIsASupersetOfThePowerGroup pins the relationship between the
-// two groups: `all` is `power off` plus f3, never something different.
+// two groups: `all` is `power off` plus f2, never something different.
 func TestEveryFHostIsASupersetOfThePowerGroup(t *testing.T) {
 	all := make(map[string]bool)
 	for _, h := range Default().EveryFHost() {
@@ -132,36 +133,66 @@ func TestEveryFHostIsASupersetOfThePowerGroup(t *testing.T) {
 		}
 	}
 	if len(all) <= len(Default().PowerGroup()) {
-		t.Error("EveryFHost is no larger than PowerGroup; f3 should make it bigger")
+		t.Error("EveryFHost is no larger than PowerGroup; f2 should make it bigger")
 	}
 }
 
 // TestPowerGroupIsDrivenByTheStandaloneFlag proves the cluster/standalone
 // split is data, not a host name: a differently named host flagged Standalone
-// is the one left out, and a host called f3 without the flag IS in the power
+// is the one left out, and a host called f2 without the flag IS in the power
 // group. The flag on a non-f host changes nothing.
 func TestPowerGroupIsDrivenByTheStandaloneFlag(t *testing.T) {
 	inv := Inventory{Hosts: []Host{
 		{Name: "f0", Role: RoleF},
-		{Name: "f3", Role: RoleF},
+		{Name: "f2", Role: RoleF},
 		{Name: "f9", Role: RoleF, Standalone: true},
 		{Name: "r0", Role: RoleCluster, Standalone: true},
 	}}
 
-	if got := names(inv.PowerGroup()); !slices.Equal(got, []string{"f0", "f3"}) {
-		t.Errorf("PowerGroup = %v, want [f0 f3]: f3 is unflagged here, f9 is standalone", got)
+	if got := names(inv.PowerGroup()); !slices.Equal(got, []string{"f0", "f2"}) {
+		t.Errorf("PowerGroup = %v, want [f0 f2]: f2 is unflagged here, f9 is standalone", got)
 	}
-	if got := names(inv.EveryFHost()); !slices.Equal(got, []string{"f0", "f3", "f9"}) {
-		t.Errorf("EveryFHost = %v, want [f0 f3 f9]", got)
+	if got := names(inv.EveryFHost()); !slices.Equal(got, []string{"f0", "f2", "f9"}) {
+		t.Errorf("EveryFHost = %v, want [f0 f2 f9]", got)
 	}
 }
 
-// TestOnlyF3IsStandaloneByDefault pins the compiled-in data the power group
+// TestGuestStartHostsLeavesOutTheAutostartingHost pins who may be sent
+// vm-start. f3 must not: the verb starts the guest called "rocky", which on f3
+// is not the k3s guest and does not fit in memory next to it.
+func TestGuestStartHostsLeavesOutTheAutostartingHost(t *testing.T) {
+	inv := Default()
+	if got := names(inv.PowerGroup()); !slices.Equal(got, []string{"f0", "f1", "f3"}) {
+		t.Errorf("PowerGroup = %v, want f0 f1 f3", got)
+	}
+	if got := names(inv.GuestStartHosts()); !slices.Equal(got, []string{"f0", "f1"}) {
+		t.Errorf("GuestStartHosts = %v, want f0 f1", got)
+	}
+}
+
+// TestGuestAutostartIsReadFromAConfiguredHostList: pi0/pi1 run a configured
+// inventory, so the flag has to survive the overlay, and only f-hosts carry it.
+func TestGuestAutostartIsReadFromAConfiguredHostList(t *testing.T) {
+	inv := Default()
+	list := `{"hosts":[{"name":"f0","role":"f","standalone":false,"storage":"master"},
+		{"name":"f3","role":"f","standalone":false,"guest_autostart":true},{"name":"r0","role":"cluster"%s}]}`
+	if err := json.Unmarshal([]byte(fmt.Sprintf(list, "")), &inv); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(inv.GuestStartHosts()); !slices.Equal(got, []string{"f0"}) {
+		t.Errorf("GuestStartHosts = %v, want f0", got)
+	}
+	if err := json.Unmarshal([]byte(fmt.Sprintf(list, `,"guest_autostart":true`)), &inv); !errors.Is(err, ErrInvalid) {
+		t.Errorf("guest_autostart on a cluster node: err = %v, want ErrInvalid", err)
+	}
+}
+
+// TestOnlyF2IsStandaloneByDefault pins the compiled-in data the power group
 // is derived from.
-func TestOnlyF3IsStandaloneByDefault(t *testing.T) {
+func TestOnlyF2IsStandaloneByDefault(t *testing.T) {
 	for _, h := range Default().Hosts {
-		if h.Standalone != (h.Name == "f3") {
-			t.Errorf("%s: Standalone = %v, want %v", h.Name, h.Standalone, h.Name == "f3")
+		if h.Standalone != (h.Name == "f2") {
+			t.Errorf("%s: Standalone = %v, want %v", h.Name, h.Standalone, h.Name == "f2")
 		}
 	}
 }
@@ -172,7 +203,7 @@ func TestOnlyF3IsStandaloneByDefault(t *testing.T) {
 // of the compiled-in host that used to sit at the same position.
 func TestUnmarshalReplacesTheHostListWholesale(t *testing.T) {
 	inv := Default()
-	// Four hosts, so index 3 lands on the default f3 (Standalone, with a MAC).
+	// Four hosts, so index 3 lands on the default f2 (Standalone, with a MAC).
 	raw := `{"hosts":[
 		{"name":"a0","role":"f","mac":"00:00:00:00:00:01","standalone":false,"storage":"master"},
 		{"name":"a1","role":"f","mac":"00:00:00:00:00:02","standalone":false},
@@ -187,7 +218,7 @@ func TestUnmarshalReplacesTheHostListWholesale(t *testing.T) {
 		t.Fatal("a3 missing after Unmarshal")
 	}
 	if a3.Standalone || a3.MAC != "" {
-		t.Errorf("a3 = %+v, inherited the default f3's Standalone/MAC", a3)
+		t.Errorf("a3 = %+v, inherited the default f2's Standalone/MAC", a3)
 	}
 	if a1, _ := inv.ByName("a1"); a1.Storage != "" {
 		t.Errorf("a1.Storage = %q, inherited the default f1's storage role", a1.Storage)
@@ -255,8 +286,8 @@ func TestUnmarshalRejectsInvalidHostLists(t *testing.T) {
 	}{
 		{"standalone missing on an f-host",
 			`{"hosts":[` + f + `,{"name":"f1","role":"f","standalone":false},
-				{"name":"f2","role":"f","standalone":false},{"name":"f3","role":"f"}]}`,
-			`hosts[3] (f3): role "f" needs an explicit "standalone"`},
+				{"name":"f3","role":"f","standalone":false},{"name":"f2","role":"f"}]}`,
+			`hosts[3] (f2): role "f" needs an explicit "standalone"`},
 		{"empty list", `{"hosts":[]}`, "hosts is empty"},
 		{"no f-host", `{"hosts":[{"name":"r0","role":"cluster"}]}`, `no role "f" host`},
 		{"duplicate name", `{"hosts":[` + f + `,{"name":"f0","role":"cluster"}]}`, `duplicate name "f0"`},
@@ -278,7 +309,7 @@ func TestUnmarshalRejectsInvalidHostLists(t *testing.T) {
 		{"name starting with a dash", `{"hosts":[` + f + `,{"name":"-f1","role":"cluster"}]}`,
 			`name "-f1" is not a simple token`},
 		{"every f-host standalone",
-			`{"hosts":[{"name":"f3","role":"f","standalone":true},{"name":"r0","role":"cluster"}]}`,
+			`{"hosts":[{"name":"f2","role":"f","standalone":true},{"name":"r0","role":"cluster"}]}`,
 			"power group would be empty"},
 		{"renamed hosts without a storage role",
 			`{"hosts":[{"name":"g0","role":"f","standalone":false},{"name":"g1","role":"f","standalone":false}]}`,
@@ -293,8 +324,8 @@ func TestUnmarshalRejectsInvalidHostLists(t *testing.T) {
 		{"two backups",
 			`{"hosts":[{"name":"f0","role":"f","standalone":false,"storage":"master"},
 				{"name":"f1","role":"f","standalone":false,"storage":"backup"},
-				{"name":"f2","role":"f","standalone":false,"storage":"backup"}]}`,
-			`hosts[2] (f2): "storage": "backup" is already held by hosts[1] (f1)`},
+				{"name":"f3","role":"f","standalone":false,"storage":"backup"}]}`,
+			`hosts[2] (f3): "storage": "backup" is already held by hosts[1] (f1)`},
 		{"storage role on a cluster host",
 			`{"hosts":[` + f + `,{"name":"r0","role":"cluster","storage":"master"}]}`,
 			`hosts[1] (r0): "storage" is only meaningful for role "f"`},
@@ -416,25 +447,25 @@ func TestStorageOrderingIsDrivenByTheStorageRole(t *testing.T) {
 // TestSplitStorageMasterKeepsOrder pins that the split is a partition, not a
 // filter: nothing may be dropped, and the rest keeps the order it arrived in.
 func TestSplitStorageMasterKeepsOrder(t *testing.T) {
-	hosts := []Host{{Name: "f1"}, {Name: "f2"}, {Name: "f0", Storage: StorageMaster}, {Name: "f3"}}
+	hosts := []Host{{Name: "f1"}, {Name: "f3"}, {Name: "f0", Storage: StorageMaster}, {Name: "f2"}}
 
 	rest, master := SplitStorageMaster(hosts)
 
-	if got := names(rest); !slices.Equal(got, []string{"f1", "f2", "f3"}) {
-		t.Errorf("rest = %v, want [f1 f2 f3]", got)
+	if got := names(rest); !slices.Equal(got, []string{"f1", "f3", "f2"}) {
+		t.Errorf("rest = %v, want [f1 f3 f2]", got)
 	}
 	if got := names(master); !slices.Equal(got, []string{"f0"}) {
 		t.Errorf("master = %v, want exactly the storage master f0", got)
 	}
 }
 
-// TestSplitStorageMasterWithoutTheMaster pins the `power f3 off` shape: a run
+// TestSplitStorageMasterWithoutTheMaster pins the `power f2 off` shape: a run
 // that does not include the master has no second wave at all.
 func TestSplitStorageMasterWithoutTheMaster(t *testing.T) {
-	rest, master := SplitStorageMaster([]Host{{Name: "f3"}, {Name: "f1", Storage: StorageBackup}})
+	rest, master := SplitStorageMaster([]Host{{Name: "f2"}, {Name: "f1", Storage: StorageBackup}})
 
-	if got := names(rest); !slices.Equal(got, []string{"f3", "f1"}) {
-		t.Errorf("rest = %v, want [f3 f1]", got)
+	if got := names(rest); !slices.Equal(got, []string{"f2", "f1"}) {
+		t.Errorf("rest = %v, want [f2 f1]", got)
 	}
 	if len(master) != 0 {
 		t.Errorf("master = %v, want none", names(master))
@@ -475,10 +506,10 @@ func TestUnmarshalInheritsTheDefaultStorageRoles(t *testing.T) {
 	}{
 		{"no role anywhere", `{"hosts":[
 			{"name":"f0","role":"f","standalone":false},{"name":"f1","role":"f","standalone":false},
-			{"name":"f2","role":"f","standalone":false},{"name":"r0","role":"cluster"}]}`,
+			{"name":"f3","role":"f","standalone":false},{"name":"r0","role":"cluster"}]}`,
 			map[string]StorageRole{"f0": StorageMaster, "f1": StorageBackup}},
 		{"f1 missing", `{"hosts":[
-			{"name":"f0","role":"f","standalone":false},{"name":"f2","role":"f","standalone":false}]}`,
+			{"name":"f0","role":"f","standalone":false},{"name":"f3","role":"f","standalone":false}]}`,
 			map[string]StorageRole{"f0": StorageMaster}},
 		{"an explicit role", `{"hosts":[
 			{"name":"f0","role":"f","standalone":false},

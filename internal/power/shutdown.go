@@ -11,8 +11,8 @@ import (
 	"git.buetow.org/f3sctl/internal/inventory"
 )
 
-// Off shuts down the k3s bhyve hosts f0/f1/f2, and switches the rack fans off
-// once f0/f1/f2 are silent.
+// Off shuts down the k3s bhyve hosts f0/f1/f3, and switches the rack fans off
+// once f0/f1/f3 are silent.
 //
 // The sequence is ordered so that everything which can refuse does so before
 // anything irreversible happens:
@@ -21,11 +21,11 @@ import (
 //  2. export zusb where held -- ditto; needs the host it lives on to be alive
 //  3. mute Gogios            -- only now, once the shutdown is going ahead
 //  4. stop guests, power off -- host by host, storage master LAST
-//  5. fans off               -- only if f0/f1/f2 are now all silent
+//  5. fans off               -- only if f0/f1/f3 are now all silent
 //
-// Step 5 does not wait on f3, whether or not this run touched it: f3 is
-// racked separately from f0-f2 and the fan plug does not cool it (see
-// inventory.PowerGroup), so f3's liveness has no bearing on whether cutting
+// Step 5 does not wait on f2, whether or not this run touched it: f2 is
+// out of the rack (removed for a hardware defect), and the fan plug does not cool it (see
+// inventory.PowerGroup), so f2's liveness has no bearing on whether cutting
 // the plug is safe. See fansOffOnceTheRackIsIdle.
 //
 // The host order is not incidental: taking the CARP storage master first fails
@@ -35,24 +35,24 @@ func (e *Engine) Off(ctx context.Context, log io.Writer) error {
 	return e.off(ctx, log, e.cfg.Inventory.ShutdownOrder(), true)
 }
 
-// OffAll shuts down every f-host, f3 included, and switches the rack fans off
-// once f0/f1/f2 are confirmed silent.
+// OffAll shuts down every f-host, f2 included, and switches the rack fans off
+// once f0/f1/f3 are confirmed silent.
 //
 // Identical to Off apart from the host set: same NFS and zusb pre-flight, same
 // Gogios mute, same storage-master-last ordering, same fans-off guard. This is
 // "the whole rack goes dark", which previously meant running `power off` and
-// `power f3 off` separately. The fan guard itself does not distinguish the two
-// commands -- f3's state was never part of it -- so both cut the plug as soon
-// as f0/f1/f2 go quiet; OffAll additionally takes f3 down along the way.
+// `power f2 off` separately. The fan guard itself does not distinguish the two
+// commands -- f2's state was never part of it -- so both cut the plug as soon
+// as f0/f1/f3 go quiet; OffAll additionally takes f2 down along the way.
 func (e *Engine) OffAll(ctx context.Context, log io.Writer) error {
 	return e.off(ctx, log, e.cfg.Inventory.ShutdownOrderAll(), true)
 }
 
 // OffHost shuts down a single named host.
 //
-// The fans and the Gogios marker are deliberately left alone: f3 going down
+// The fans and the Gogios marker are deliberately left alone: f2 going down
 // does not mean the rack is idle, and the muted checks are the cluster's, not
-// f3's.
+// f2's.
 func (e *Engine) OffHost(ctx context.Context, log io.Writer, name string) error {
 	h, err := e.powerHost(name)
 	if err != nil {
@@ -67,7 +67,7 @@ func (e *Engine) OffHost(ctx context.Context, log io.Writer, name string) error 
 // host being taken down on its own. It gates the two things that belong to the
 // rack as a whole rather than to any host in the list: the Gogios mute, and the
 // rack-fan plug. It does NOT mean "every host is in the list" -- Off's list
-// leaves f3 out -- which is why the fans-off step re-checks what is actually
+// leaves f2 out -- which is why the fans-off step re-checks what is actually
 // still running instead of trusting this flag.
 //
 // The log is serialized before anything else happens because from here on it
@@ -403,14 +403,14 @@ func hostNames(hosts []inventory.Host) []string {
 const fansLeftOn = "rack fans left ON"
 
 // fansOffOnceTheRackIsIdle switches the rack fans off, unless a power-group
-// host (f0/f1/f2) may still be running. It returns the hosts that kept the
+// host (f0/f1/f3) may still be running. It returns the hosts that kept the
 // fans on, empty when the plug was switched off.
 //
-// The plug cools f0-f2, not the whole rack: f3 is racked separately and is not
+// The plug cools f0/f1/f3, not the whole rack: f2 is out of the rack (hardware defect) and not
 // on this circuit, so it is deliberately left out of the check (see
-// inventory.PowerGroup and RackActivity). A bare `power off` never touches f3
+// inventory.PowerGroup and RackActivity). A bare `power off` never touches f2
 // either way, so this step waits only on the hosts it actually shut down.
-// `power all off` (OffAll) additionally takes f3 down along the way, but that
+// `power all off` (OffAll) additionally takes f2 down along the way, but that
 // does not change what this guard is judged on.
 //
 // Liveness is re-probed rather than inferred from the shutdown that just ran:

@@ -13,13 +13,13 @@ import (
 	"git.buetow.org/f3sctl/internal/powertest"
 )
 
-// groupsInventory is an inventory whose standalone host is not called f3, so
+// groupsInventory is an inventory whose standalone host is not called f2, so
 // a test passing against it proves the groups come from the Standalone flag
 // rather than from a host name.
 func groupsInventory() inventory.Inventory {
 	return inventory.Inventory{Hosts: []inventory.Host{
 		{Name: "f0", Role: inventory.RoleF},
-		{Name: "f3", Role: inventory.RoleF}, // not flagged: a cluster host here
+		{Name: "f2", Role: inventory.RoleF}, // not flagged: a cluster host here
 		{Name: "f9", Role: inventory.RoleF, Standalone: true},
 		{Name: "r0", Role: inventory.RoleCluster},
 	}}
@@ -46,16 +46,16 @@ func TestSnapshotSelectorsFollowTheInventoryGroups(t *testing.T) {
 	snapshot := []HostStatus{
 		upStatus("f9", inventory.RoleF),
 		upStatus("stray", inventory.RoleF),
-		upStatus("f3", inventory.RoleF),
+		upStatus("f2", inventory.RoleF),
 		upStatus("r0", inventory.RoleCluster),
 		upStatus("f0", inventory.RoleF),
 	}
 
-	if got := statusNames(PowerGroupStatuses(inv, snapshot)); !reflect.DeepEqual(got, []string{"f3", "f0"}) {
-		t.Errorf("PowerGroupStatuses = %v, want [f3 f0]", got)
+	if got := statusNames(PowerGroupStatuses(inv, snapshot)); !reflect.DeepEqual(got, []string{"f2", "f0"}) {
+		t.Errorf("PowerGroupStatuses = %v, want [f2 f0]", got)
 	}
-	if got := statusNames(EveryFHostStatuses(inv, snapshot)); !reflect.DeepEqual(got, []string{"f9", "f3", "f0"}) {
-		t.Errorf("EveryFHostStatuses = %v, want [f9 f3 f0]", got)
+	if got := statusNames(EveryFHostStatuses(inv, snapshot)); !reflect.DeepEqual(got, []string{"f9", "f2", "f0"}) {
+		t.Errorf("EveryFHostStatuses = %v, want [f9 f2 f0]", got)
 	}
 	if got := PowerGroupStatuses(inventory.Inventory{}, snapshot); len(got) != 0 {
 		t.Errorf("PowerGroupStatuses with an empty inventory = %v, want nothing", statusNames(got))
@@ -71,17 +71,17 @@ func TestActivityFromJudgesTheInventorysGroups(t *testing.T) {
 	inv := groupsInventory()
 	snapshot := []HostStatus{
 		{Name: "f0", Role: string(inventory.RoleF), PingKnown: true},
-		upStatus("f3", inventory.RoleF),
+		upStatus("f2", inventory.RoleF),
 		upStatus("f9", inventory.RoleF),
 		upStatus("stray", inventory.RoleF),
 		upStatus("r0", inventory.RoleCluster),
 	}
 
-	if got := RackActivityFrom(inv, snapshot).Hosts(); !reflect.DeepEqual(got, []string{"f3"}) {
-		t.Errorf("RackActivityFrom hosts = %v, want [f3]", got)
+	if got := RackActivityFrom(inv, snapshot).Hosts(); !reflect.DeepEqual(got, []string{"f2"}) {
+		t.Errorf("RackActivityFrom hosts = %v, want [f2]", got)
 	}
-	if got := ACActivityFrom(inv, snapshot).Hosts(); !reflect.DeepEqual(got, []string{"f3", "f9"}) {
-		t.Errorf("ACActivityFrom hosts = %v, want [f3 f9]", got)
+	if got := ACActivityFrom(inv, snapshot).Hosts(); !reflect.DeepEqual(got, []string{"f2", "f9"}) {
+		t.Errorf("ACActivityFrom hosts = %v, want [f2 f9]", got)
 	}
 }
 
@@ -139,7 +139,7 @@ func emptyInventoryEngine(t *testing.T) *Engine {
 // TestSnapshotSelectorsMatchWhatTheEngineTouches is the cross-check behind
 // judging API availability with PowerGroupStatuses / EveryFHostStatuses: each
 // selector must keep exactly the hosts the matching engine operation actually
-// wakes or powers off. The standalone flag is moved from f3 to f2 first, so
+// wakes or powers off. The standalone flag is moved from f2 to f3 first, so
 // the check also proves both sides follow the flag rather than a name.
 func TestSnapshotSelectorsMatchWhatTheEngineTouches(t *testing.T) {
 	for _, tc := range []struct {
@@ -159,7 +159,7 @@ func TestSnapshotSelectorsMatchWhatTheEngineTouches(t *testing.T) {
 			eng := rig.eng
 			for i := range eng.cfg.Inventory.Hosts {
 				h := &eng.cfg.Inventory.Hosts[i]
-				h.Standalone = h.Name == "f2"
+				h.Standalone = h.Name == "f3"
 			}
 			eng.fans = &fakeFans{}
 			eng.monitor = &fakeMonitor{}
@@ -185,8 +185,8 @@ func TestSnapshotSelectorsMatchWhatTheEngineTouches(t *testing.T) {
 			if !reflect.DeepEqual(touched, selected) {
 				t.Errorf("engine touched %v, but the selector judges %v", touched, selected)
 			}
-			if got := slices.Contains(touched, "f2"); got != tc.wantF2 {
-				t.Errorf("standalone f2 touched = %v, want %v", got, tc.wantF2)
+			if got := slices.Contains(touched, "f3"); got != tc.wantF2 {
+				t.Errorf("standalone f3 touched = %v, want %v", got, tc.wantF2)
 			}
 		})
 	}

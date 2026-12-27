@@ -46,7 +46,7 @@ var (
 //
 // Whatever this returns must stay BELOW the host's rcshutdown_timeout,
 // currently 300s (raised from the 90s default on 2026-06-28 across
-// f0/f1/f2). The reason is specific: if rc.shutdown overruns that watchdog,
+// f0/f1/f3). The reason is specific: if rc.shutdown overruns that watchdog,
 // init logs "terminated abnormally, going to single user mode" and the host
 // drops to single-user *still powered on, with no network*. Wake-on-LAN only
 // wakes a powered-off NIC, so the host then cannot be woken remotely at all

@@ -20,7 +20,7 @@ const zusbPool = "zusb"
 //	permit nopass f3sctl as root cmd /usr/local/bin/f3sctl args agent-root vm-start
 //
 // (one such line per privileged verb in agent.verbs; vm-start is needed on
-// the k3s hosts f0/f1/f2 only)
+// the k3s hosts f0/f1 only)
 // so the escalation is as narrow as the SSH allowlist it sits behind.
 func reexecAsRoot(name string) error {
 	self, err := os.Executable()

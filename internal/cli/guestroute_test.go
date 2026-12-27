@@ -15,10 +15,10 @@ import (
 )
 
 // TestStartsGuestsClassifiesEveryWake pins which commands start a k3s guest
-// over SSH and so need the key pinned to pi0/pi1: every wake of f0-f2 and
-// `power vms on`, but not `power hosts on`, `power f3 on` or anything else.
+// over SSH and so need the key pinned to pi0/pi1: every wake of f0/f1/f3 and
+// `power vms on`, but not `power hosts on`, `power f2 on` or anything else.
 func TestStartsGuestsClassifiesEveryWake(t *testing.T) {
-	cfg := powerConfig(t, powertest.NewFakeShelly(t, false)) // f0 (power group) and f3
+	cfg := powerConfig(t, powertest.NewFakeShelly(t, false)) // f0 (power group) and f2
 	for _, tc := range []struct {
 		args []string
 		want bool
@@ -28,7 +28,7 @@ func TestStartsGuestsClassifiesEveryWake(t *testing.T) {
 		{[]string{"power", "f0", "on"}, true},
 		{[]string{"power", "vms", "on"}, true},
 		{[]string{"power", "hosts", "on"}, false},
-		{[]string{"power", "f3", "on"}, false},
+		{[]string{"power", "f2", "on"}, false},
 		{[]string{"power", "off"}, false},
 		{[]string{"power", "status"}, false},
 		{[]string{"power", "vms", "off"}, false},

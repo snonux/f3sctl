@@ -24,8 +24,8 @@ func (e *Engine) ProbeAll(ctx context.Context) []HostStatus {
 	return e.Probe(ctx, hosts)
 }
 
-// LiveHosts returns the names of the power-group hosts (f0/f1/f2) that may
-// still be drawing power, in inventory order. f3 is never in this list: the
+// LiveHosts returns the names of the power-group hosts (f0/f1/f3) that may
+// still be drawing power, in inventory order. f2 is never in this list: the
 // fan plug does not cool it. See RackActivity.
 //
 // "May still be" rather than "are": a host whose liveness could not be
@@ -45,15 +45,15 @@ func (e *Engine) LiveHosts(ctx context.Context) []string {
 }
 
 // RackActivity is what the fan guards decide on: which of the power-group
-// hosts (f0/f1/f2) may still be drawing power, and why they might be.
+// hosts (f0/f1/f3) may still be drawing power, and why they might be.
 //
-// f3 is deliberately not part of this: it is racked separately from f0-f2 and
-// the Shelly plug does not cool it, so f3's liveness has no bearing on whether
+// f2 is deliberately not part of this: it was removed from the cluster
+// (hardware defect, 2026-12-25), is out of the rack, and the Shelly plug does not cool it, so f2's liveness has no bearing on whether
 // switching the plug off is safe. This is the same fact inventory.PowerGroup
 // already encodes for the wake/shutdown pair; RackActivity applies it to the
-// fan guard too. Before this, a bare `power off` (which never touches f3)
-// would leave the fans on for good whenever f3 happened to be running for its
-// own reasons -- correct if the plug cooled f3, which it does not.
+// fan guard too. Before this, a bare `power off` (which never touches f2)
+// would leave the fans on for good whenever f2 happened to be running for its
+// own reasons -- correct if the plug cooled f2, which it does not.
 //
 // There are three guards, and this type is the single rule behind all of them:
 //
@@ -141,8 +141,8 @@ func (a *RackActivity) add(name string, l hostLiveness) {
 // that an unprobeable host counts as running.
 //
 // Only the inventory's power group is judged (PowerGroupStatuses): the plug
-// cools f0-f2, and neither the k3s guests nor the standalone f3 are in that
-// set. See RackActivity's doc comment for why f3 is excluded even though it is
+// cools f0/f1/f3, and neither the k3s guests nor the standalone f2 are in that
+// set. See RackActivity's doc comment for why f2 is excluded even though it is
 // Role f. The group is the same one Engine.RackActivity probes, so the two
 // halves of the guard cannot drift apart over which hosts count.
 func RackActivityFrom(inv inventory.Inventory, statuses []HostStatus) RackActivity {
@@ -150,7 +150,7 @@ func RackActivityFrom(inv inventory.Inventory, statuses []HostStatus) RackActivi
 }
 
 // ACActivityFrom is RackActivityFrom for the f-host AC plug: every f-host
-// counts (EveryFHostStatuses, f3 included), because shelly2 cuts mains to the
+// counts (EveryFHostStatuses, f2 included), because shelly2 cuts mains to the
 // whole set.
 func ACActivityFrom(inv inventory.Inventory, statuses []HostStatus) RackActivity {
 	return snapshotActivity(inv.EveryFHost(), statuses)
@@ -228,12 +228,12 @@ func (a RackActivity) Why() string {
 	return strings.Join(parts, "; ")
 }
 
-// RackActivity probes the power group (f0/f1/f2) and reports which of them
+// RackActivity probes the power group (f0/f1/f3) and reports which of them
 // may still be drawing power. This is the strict half of the guard: each host
 // that stays silent is probed confirmedDownProbes times before it counts as
 // off.
 //
-// f3 is not probed here: the plug does not cool it, so its liveness cannot
+// f2 is not probed here: the plug does not cool it, so its liveness cannot
 // change the answer. See RackActivity's doc comment.
 //
 // Each host is probed with ICMP and an sshd dial together (Engine.answers),
@@ -250,7 +250,7 @@ func (e *Engine) RackActivity(ctx context.Context) RackActivity {
 
 // ACActivity probes every f-host (f0–f3) and reports which may still be
 // drawing power. This is the strict half of the AC-off guard: shelly2 cuts
-// mains to the whole set, so f3 counts here even though RackActivity
+// mains to the whole set, so f2 counts here even though RackActivity
 // excludes it for the fan plug.
 func (e *Engine) ACActivity(ctx context.Context) RackActivity {
 	return e.activityOf(ctx, e.cfg.Inventory.EveryFHost())

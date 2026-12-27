@@ -570,7 +570,7 @@ func TestPowerFolderOffersThePowerActions(t *testing.T) {
 	hosts := []power.HostStatus{
 		{Name: "f0", Role: "f", Ping: true, PingKnown: true, SSH: true},
 		{Name: "f1", Role: "f", Ping: true, PingKnown: true, SSH: true},
-		{Name: "f2", Role: "f", Ping: true, PingKnown: true, SSH: true},
+		{Name: "f3", Role: "f", Ping: true, PingKnown: true, SSH: true},
 	}
 	srv := folderServer(t, hosts, nil)
 	e := getEntity(t, srv, "/power")

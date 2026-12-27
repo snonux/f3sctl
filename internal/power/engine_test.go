@@ -26,11 +26,11 @@ import (
 // On 2026-08-09, f0 being off made the zusb pre-flight fail with "connect to
 // host 192.168.1.130 port 22: Operation timed out" (f0's address before the
 // 2026-11-13 router migration) and the whole sequence stopped, leaving f1 and
-// f2 up.
+// f3 up.
 func TestPartitionLiveSkipsHostsThatAreAlreadyOff(t *testing.T) {
 	hosts := []inventory.Host{
 		{Name: "f1", IP: "10.20.0.131"},
-		{Name: "f2", IP: "10.20.0.132"},
+		{Name: "f3", IP: "10.20.0.133"},
 		{Name: "f0", IP: "10.20.0.130"},
 	}
 
@@ -39,8 +39,8 @@ func TestPartitionLiveSkipsHostsThatAreAlreadyOff(t *testing.T) {
 		return h.IP != "10.20.0.130"
 	})
 
-	if got := names(live); len(got) != 2 || got[0] != "f1" || got[1] != "f2" {
-		t.Errorf("live = %v, want [f1 f2]", got)
+	if got := names(live); len(got) != 2 || got[0] != "f1" || got[1] != "f3" {
+		t.Errorf("live = %v, want [f1 f3]", got)
 	}
 	if got := names(off); len(got) != 1 || got[0] != "f0" {
 		t.Errorf("already off = %v, want [f0]", got)
@@ -96,7 +96,7 @@ func names(hosts []inventory.Host) []string {
 // NFS listing injected, a negligible probe gap, and no gateways in the
 // inventory.
 //
-// The seams are what make these tests hermetic. isUp replaces ping(8), so "f3
+// The seams are what make these tests hermetic. isUp replaces ping(8), so "f2
 // is running" costs no packets; nfsMounts replaces the mount table, so
 // checkLocalNFS cannot run umount(8) over whatever this machine happens to
 // have mounted (this box does mount NFS -- an earlier skip-if-mounted guard
@@ -177,7 +177,7 @@ func buildTestEngine(t *testing.T, shelly *powertest.FakeShelly, fHostsOnly bool
 }
 
 // hostIP returns a host's address from the engine's own inventory, so a test
-// can talk about "f3" without hard-coding its address.
+// can talk about "f2" without hard-coding its address.
 func hostIP(t *testing.T, e *Engine, name string) string {
 	t.Helper()
 	h, ok := e.cfg.Inventory.ByName(name)
@@ -189,15 +189,15 @@ func hostIP(t *testing.T, e *Engine, name string) string {
 
 // TestClusterOffSwitchesTheFansOffWhileF3IsRunning is the regression test for
 // the reverse hazard: `f3sctl power off` used to leave the fan plug on for
-// good whenever f3 happened to be up for its own reasons, because the guard
-// used to key on every f-host including f3.
+// good whenever f2 happened to be up for its own reasons, because the guard
+// used to key on every f-host including f2.
 //
-// f3 is racked separately from f0-f2 and the Shelly plug does not cool it (see
+// f2 is out of the rack (hardware defect), and the Shelly plug does not cool it (see
 // inventory.PowerGroup and RackActivity), so a bare `power off` must cut the
-// fans as soon as f0/f1/f2 are silent, whether or not f3 is running.
+// fans as soon as f0/f1/f3 are silent, whether or not f2 is running.
 func TestClusterOffSwitchesTheFansOffWhileF3IsRunning(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
-	eng := testEngine(t, shelly, "f3")
+	eng := testEngine(t, shelly, "f2")
 
 	var log bytes.Buffer
 	if err := eng.Off(context.Background(), &log); err != nil {
@@ -205,7 +205,7 @@ func TestClusterOffSwitchesTheFansOffWhileF3IsRunning(t *testing.T) {
 	}
 	if got := shelly.SetCalls(); len(got) != 1 || got[0] {
 		t.Fatalf("Switch.Set calls = %v, want exactly one with on=false: "+
-			"f3 running does not keep the fans on", got)
+			"f2 running does not keep the fans on", got)
 	}
 	if strings.Contains(log.String(), fansLeftOn) {
 		t.Errorf("log = %q, want no claim that the fans were left on", log.String())
@@ -234,39 +234,39 @@ func TestClusterOffDoesNotTouchTheACPlug(t *testing.T) {
 }
 
 // TestACActivityIncludesF3 pins the engine half of the AC-off guard: shelly2
-// powers every f-host, so a live f3 alone must keep ACActivity busy even when
+// powers every f-host, so a live f2 alone must keep ACActivity busy even when
 // the fan-cooled power group is silent.
 func TestACActivityIncludesF3(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
-	eng := testEngine(t, shelly, "f3")
+	eng := testEngine(t, shelly, "f2")
 
 	ac := eng.ACActivity(context.Background())
 	if !ac.Busy() {
-		t.Fatal("ACActivity with only f3 up is not busy; f3 must count for AC")
+		t.Fatal("ACActivity with only f2 up is not busy; f2 must count for AC")
 	}
-	if got := ac.Hosts(); len(got) != 1 || got[0] != "f3" {
-		t.Errorf("ACActivity hosts = %v, want [f3]", got)
+	if got := ac.Hosts(); len(got) != 1 || got[0] != "f2" {
+		t.Errorf("ACActivity hosts = %v, want [f2]", got)
 	}
 
 	fans := eng.RackActivity(context.Background())
 	if fans.Busy() {
-		t.Error("RackActivity with only f3 up is busy; fans must still exclude f3")
+		t.Error("RackActivity with only f2 up is busy; fans must still exclude f2")
 	}
 }
 
 // TestACActivityFromIncludesF3 is the snapshot half of the same rule.
 func TestACActivityFromIncludesF3(t *testing.T) {
 	busy := ACActivityFrom(inventory.Default(), []HostStatus{
-		{Name: "f3", Role: string(inventory.RoleF), Ping: true, PingKnown: true},
+		{Name: "f2", Role: string(inventory.RoleF), Ping: true, PingKnown: true},
 		{Name: "r0", Role: string(inventory.RoleCluster), Ping: true, PingKnown: true},
 	})
-	if !busy.Busy() || len(busy.Hosts()) != 1 || busy.Hosts()[0] != "f3" {
-		t.Errorf("ACActivityFrom = %+v, want busy with only f3", busy)
+	if !busy.Busy() || len(busy.Hosts()) != 1 || busy.Hosts()[0] != "f2" {
+		t.Errorf("ACActivityFrom = %+v, want busy with only f2", busy)
 	}
 
 	cold := ACActivityFrom(inventory.Default(), []HostStatus{
 		{Name: "f0", Role: string(inventory.RoleF), PingKnown: true},
-		{Name: "f3", Role: string(inventory.RoleF), PingKnown: true},
+		{Name: "f2", Role: string(inventory.RoleF), PingKnown: true},
 	})
 	if cold.Busy() {
 		t.Error("ACActivityFrom with silent f-hosts is busy")
@@ -275,10 +275,10 @@ func TestACActivityFromIncludesF3(t *testing.T) {
 
 // TestClusterOffRecordsTheFansAsOffWhileF3Runs pins the machine-readable half
 // of the same outcome: the progress step a client polls for must say the fans
-// went off, not that they were left on because f3 still answers.
+// went off, not that they were left on because f2 still answers.
 func TestClusterOffRecordsTheFansAsOffWhileF3Runs(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
-	eng := testEngine(t, shelly, "f3")
+	eng := testEngine(t, shelly, "f2")
 
 	steps := &recordingReporter{}
 	eng.WithReporter(steps)
@@ -295,7 +295,7 @@ func TestClusterOffRecordsTheFansAsOffWhileF3Runs(t *testing.T) {
 }
 
 // TestRackOffStillSwitchesTheFansOffWhenNothingAnswers pins that `power all
-// off`, which does take f3 down along the way, still cuts the plug once the
+// off`, which does take f2 down along the way, still cuts the plug once the
 // power group is silent -- the same outcome as a bare `power off`, driven
 // through the whole-rack command instead.
 func TestRackOffStillSwitchesTheFansOffWhenNothingAnswers(t *testing.T) {
@@ -330,7 +330,7 @@ func TestClusterOffSwitchesTheFansOffOnceTheRackIsIdle(t *testing.T) {
 // TestFansOffOnceTheRackIsIdle covers the guard on its own, over every shape
 // of "something is still up" -- including a member of the power group that
 // failed to go silent, which is the case awaitPowerDown catches but which must
-// also not reach an unguarded plug -- and pins that f3 never appears in
+// also not reach an unguarded plug -- and pins that f2 never appears in
 // wantLeftOn: the plug does not cool it, so it plays no part in this guard.
 func TestFansOffOnceTheRackIsIdle(t *testing.T) {
 	for _, tc := range []struct {
@@ -340,9 +340,9 @@ func TestFansOffOnceTheRackIsIdle(t *testing.T) {
 		wantLeftOn []string
 	}{
 		{name: "idle rack", wantSet: true},
-		{name: "f3 alone", up: []string{"f3"}, wantSet: true},
+		{name: "f2 alone", up: []string{"f2"}, wantSet: true},
 		{name: "a power-group host", up: []string{"f1"}, wantLeftOn: []string{"f1"}},
-		{name: "everything", up: []string{"f0", "f1", "f2", "f3"}, wantLeftOn: []string{"f0", "f1", "f2"}},
+		{name: "everything", up: []string{"f0", "f1", "f2", "f3"}, wantLeftOn: []string{"f0", "f1", "f3"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			shelly := powertest.NewFakeShelly(t, true)
@@ -406,7 +406,7 @@ func TestFansStayOnWhenLivenessCannotBeProbed(t *testing.T) {
 	if got := shelly.SetCalls(); len(got) != 0 {
 		t.Fatalf("Switch.Set calls = %v, want none: nothing is known about the rack", got)
 	}
-	if want := []string{"f0", "f1", "f2"}; !reflect.DeepEqual(leftOn, want) {
+	if want := []string{"f0", "f1", "f3"}; !reflect.DeepEqual(leftOn, want) {
 		t.Errorf("hosts keeping the fans on = %v, want %v: unknown counts as running", leftOn, want)
 	}
 	if !strings.Contains(log.String(), "could not be probed") {
@@ -795,7 +795,7 @@ func TestUnconfirmedPowerDownsAreDiagnosedApart(t *testing.T) {
 			defer mu.Unlock()
 			probes++
 			// f1 answers its first probe, then nothing can be learned about
-			// anything; f0 and f2 are never probed successfully at all.
+			// anything; f0 and f3 are never probed successfully at all.
 			return ip == flapping && probes <= 3, ip == flapping && probes <= 3
 		}
 
@@ -1053,7 +1053,7 @@ func (r *recordingReporter) lastStep() string {
 }
 
 // TestOffHostNeverTouchesTheFans pins that powering one host is still not a
-// rack-wide operation: `power f3 off` leaves the plug alone even though every
+// rack-wide operation: `power f2 off` leaves the plug alone even though every
 // other host is already silent, because the operator asked for one host, not
 // for the rack to go cold.
 func TestOffHostNeverTouchesTheFans(t *testing.T) {
@@ -1061,8 +1061,8 @@ func TestOffHostNeverTouchesTheFans(t *testing.T) {
 	eng := testEngine(t, shelly)
 
 	var log bytes.Buffer
-	if err := eng.OffHost(context.Background(), &log, "f3"); err != nil {
-		t.Fatalf("power f3 off: %v", err)
+	if err := eng.OffHost(context.Background(), &log, "f2"); err != nil {
+		t.Fatalf("power f2 off: %v", err)
 	}
 	if got := shelly.SetCalls(); len(got) != 0 {
 		t.Fatalf("Switch.Set calls = %v, want none: a single host never switches the plug", got)
@@ -1070,8 +1070,8 @@ func TestOffHostNeverTouchesTheFans(t *testing.T) {
 }
 
 // TestLiveHostsReportsThePowerGroupInInventoryOrder pins what the fan guards
-// read from: the power-group hosts (f0/f1/f2), in a stable order, with f3 and
-// non-f roles left out. Including f3 here would silently restore the thermal
+// read from: the power-group hosts (f0/f1/f3), in a stable order, with f2 and
+// non-f roles left out. Including f2 here would silently restore the thermal
 // hazard the guard exists to prevent -- the plug does not cool it -- and an
 // unstable order would make the reason printed to the operator vary between
 // runs.
@@ -1082,11 +1082,11 @@ func TestOffHostNeverTouchesTheFans(t *testing.T) {
 // production -- where the gateways and k3s nodes are in there too.
 func TestLiveHostsReportsThePowerGroupInInventoryOrder(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
-	eng := testEngineFullInventory(t, shelly, "f3", "f2", "f0", "r1", "blowfish")
+	eng := testEngineFullInventory(t, shelly, "f2", "f3", "f0", "r1", "blowfish")
 
 	got := eng.LiveHosts(context.Background())
-	if len(got) != 2 || got[0] != "f0" || got[1] != "f2" {
-		t.Errorf("LiveHosts = %v, want [f0 f2]: only power-group hosts, in inventory order, f3 excluded", got)
+	if len(got) != 2 || got[0] != "f0" || got[1] != "f3" {
+		t.Errorf("LiveHosts = %v, want [f0 f3]: only power-group hosts, in inventory order, f2 excluded", got)
 	}
 }
 

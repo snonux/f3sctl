@@ -61,13 +61,20 @@ type Host struct {
 	SSHPort int `json:"ssh_port"`
 	// SSHUser is the account the restricted f3sctl key authenticates as.
 	SSHUser string `json:"ssh_user"`
-	// Standalone marks an f-host that is not part of the k3s cluster (f3: it
-	// runs a standalone Rocky VM, is racked apart from the others and the fan
-	// plug does not cool it). It is left out of PowerGroup -- and so out of a
+	// Standalone marks an f-host that is not part of the k3s cluster (f2: it was
+	// removed from the cluster on 2026-12-25 due to a hardware defect,
+	// its guest r2 moved to f3, and it is out of the rack, so the fan plug does
+	// not cool it). It is left out of PowerGroup -- and so out of a
 	// bare `power on|off` and the fan guard -- but stays in EveryFHost.
 	// Meaningful only for RoleF hosts, and required on every one of them in a
 	// configured host list (see UnmarshalJSON).
 	Standalone bool `json:"standalone"`
+	// GuestAutostart marks a k3s host whose guest vm-bhyve starts at boot, so
+	// f3sctl never sends it vm-start. That is f3 since r2 moved there on
+	// 2026-12-25: its guest is called "r2", while the agent's vm-start starts
+	// the guest called "rocky", which on f3 is an unrelated 12G VM that does
+	// not fit in memory next to r2. Meaningful only for RoleF hosts.
+	GuestAutostart bool `json:"guest_autostart,omitempty"`
 	// Storage is this host's role in the CARP storage pair, or empty for a
 	// host outside it. Only RoleF hosts may carry one; a valid host list has
 	// exactly one StorageMaster and at most one StorageBackup (see
@@ -159,7 +166,7 @@ func (inv *Inventory) UnmarshalJSON(data []byte) error {
 //
 // Every f-host must say whether it is standalone. Defaulting an absent key to
 // false would fail open: a config written before the flag existed would
-// silently put f3 into the power group, and a bare `power off` would take it
+// silently put f2 into the power group, and a bare `power off` would take it
 // down with the cluster.
 //
 // The storage roles are the one exception to "no defaults": a list in which no
@@ -298,6 +305,9 @@ func validateHost(h Host) error {
 	if h.Standalone {
 		return fmt.Errorf(`"standalone" is only meaningful for role "f", not %q`, h.Role)
 	}
+	if h.GuestAutostart {
+		return fmt.Errorf(`"guest_autostart" is only meaningful for role "f", not %q`, h.Role)
+	}
 	if h.Storage != "" {
 		return fmt.Errorf(`"storage" is only meaningful for role "f", not %q`, h.Role)
 	}
@@ -340,8 +350,9 @@ func Default() Inventory {
 				Storage: StorageMaster},
 			{Name: "f1", Role: RoleF, IP: "10.20.0.131", MAC: "e8:ff:1e:d7:1e:44", SSHPort: 22, SSHUser: "f3sctl",
 				Storage: StorageBackup},
-			{Name: "f2", Role: RoleF, IP: "10.20.0.132", MAC: "e8:ff:1e:d7:1c:a0", SSHPort: 22, SSHUser: "f3sctl"},
-			{Name: "f3", Role: RoleF, IP: "10.20.0.133", MAC: "e8:ff:1e:d7:f3:d7", SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
+			{Name: "f2", Role: RoleF, IP: "10.20.0.132", MAC: "e8:ff:1e:d7:1c:a0", SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
+			{Name: "f3", Role: RoleF, IP: "10.20.0.133", MAC: "e8:ff:1e:d7:f3:d7", SSHPort: 22, SSHUser: "f3sctl",
+				GuestAutostart: true},
 
 			{Name: "r0", Role: RoleCluster, IP: "10.20.0.120", SSHPort: 22, SSHUser: "f3sctl"},
 			{Name: "r1", Role: RoleCluster, IP: "10.20.0.121", SSHPort: 22, SSHUser: "f3sctl"},
@@ -399,11 +410,23 @@ func (inv Inventory) PowerGroup() []Host {
 	return out
 }
 
+// GuestStartHosts is the part of PowerGroup whose k3s guest f3sctl starts
+// after a wake: every member that does not autostart it (GuestAutostart).
+func (inv Inventory) GuestStartHosts() []Host {
+	var out []Host
+	for _, h := range inv.PowerGroup() {
+		if !h.GuestAutostart {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // EveryFHost is the set `f3sctl power all on|off` acts on: every f-host,
-// f3 included.
+// f2 included.
 //
 // The distinction from PowerGroup is intent, not capability. A bare
-// `power off` means "take the cluster down" and leaves f3 running, because f3
+// `power off` means "take the cluster down" and leaves f2 running, because f2
 // is standalone and usually wanted independently. `power all off` means "the
 // whole rack goes dark", which is the other thing people actually want and
 // previously took two commands.
@@ -450,7 +473,7 @@ func (inv Inventory) ShutdownOrder() []Host {
 	return storageMasterLast(inv.PowerGroup())
 }
 
-// ShutdownOrderAll is ShutdownOrder over every f-host, f3 included.
+// ShutdownOrderAll is ShutdownOrder over every f-host, f2 included.
 //
 // The same rule applies for the same reason: whatever else is going down, the
 // CARP storage master goes last.
@@ -467,7 +490,7 @@ func storageMasterLast(hosts []Host) []Host {
 
 // SplitStorageMaster partitions hosts into the storage master and the rest,
 // preserving order. master holds the one host with Storage == StorageMaster,
-// or none when hosts does not include it (a `power f3 off`).
+// or none when hosts does not include it (a `power f2 off`).
 //
 // It is exported for the shutdown engine, which runs the two halves as
 // separate waves: the rest (in parallel when it can), then the master alone.

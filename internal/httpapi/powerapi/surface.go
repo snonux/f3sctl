@@ -122,7 +122,7 @@ type Engine interface {
 	// ACSet switches the f-host mains AC plug and returns the read-back.
 	ACSet(ctx context.Context, on bool) (power.ACState, error)
 	// RackActivity reports what may still be drawing power in the fan-cooled
-	// rack (f0/f1/f2), judged on the strict, consecutive-silence evidence.
+	// rack (f0/f1/f3), judged on the strict, consecutive-silence evidence.
 	RackActivity(ctx context.Context) power.RackActivity
 	// ACActivity reports what may still be drawing power on the AC circuit
 	// (f0–f3), judged on the same strict evidence.
@@ -188,7 +188,7 @@ func Host(s contract.State, name string) (power.HostStatus, bool) {
 	return power.HostStatus{}, false
 }
 
-// clusterHostsUp reports how many hosts of the power group (f0/f1/f2,
+// clusterHostsUp reports how many hosts of the power group (f0/f1/f3,
 // power.PowerGroupStatuses) are up (answer ICMP or SSH), and how many are
 // reachable over SSH.
 //
@@ -212,7 +212,7 @@ func (sf *Surface) k3sNodesDown(s contract.State) int {
 // everyFHostUp counts every f-host (f0-f3, power.EveryFHostStatuses): the set
 // `power all` acts on.
 //
-// Separate from clusterHostsUp, which excludes the standalone f3, so the two
+// Separate from clusterHostsUp, which excludes the standalone f2, so the two
 // commands are judged against exactly the hosts they would touch -- and both
 // select through the same inventory groups the engine acts on, so an
 // advertised action never covers a different set of hosts than the job it

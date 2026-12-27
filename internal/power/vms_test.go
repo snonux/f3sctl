@@ -85,30 +85,31 @@ func untilVMStarts(pw *fakePower, want int) func(context.Context, io.Writer, fun
 }
 
 // TestOnStartsTheK3sGuests: the k3s hosts no longer autostart r0/r1/r2, so a
-// plain wake must send vm-start to f0, f1 and f2 once their sshd answers.
+// plain wake must send vm-start to f0 and f1 once their sshd answers -- and
+// never to f3, where it would start the unrelated "rocky" VM next to r2.
 func TestOnStartsTheK3sGuests(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f1", "f2")
-	eng.monitor = &fakeMonitor{unmuteGogios: untilVMStarts(pw, 3)}
+	eng, pw := vmTestEngine(t, "f0", "f1", "f3")
+	eng.monitor = &fakeMonitor{unmuteGogios: untilVMStarts(pw, 2)}
 
 	if err := eng.On(context.Background(), &bytes.Buffer{}); err != nil {
 		t.Fatalf("On: %v", err)
 	}
-	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1,f2" {
-		t.Errorf("vm-start sent to %q, want f0,f1,f2", got)
+	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1" {
+		t.Errorf("vm-start sent to %q, want f0,f1", got)
 	}
 }
 
-// TestOnAllStartsNoGuestOnF3: f3 is not a k3s host and keeps vm-bhyve's own
-// autostart, so `power all on` wakes it but never sends it vm-start.
-func TestOnAllStartsNoGuestOnF3(t *testing.T) {
+// TestOnAllStartsNoGuestOnF2OrF3: f2 is not a k3s host and f3 autostarts r2, so
+// `power all on` wakes both but never sends them vm-start.
+func TestOnAllStartsNoGuestOnF2OrF3(t *testing.T) {
 	eng, pw := vmTestEngine(t, "f0", "f1", "f2", "f3")
-	eng.monitor = &fakeMonitor{unmuteGogios: untilVMStarts(pw, 3)}
+	eng.monitor = &fakeMonitor{unmuteGogios: untilVMStarts(pw, 2)}
 
 	if err := eng.OnAll(context.Background(), &bytes.Buffer{}); err != nil {
 		t.Fatalf("OnAll: %v", err)
 	}
-	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1,f2" {
-		t.Errorf("vm-start sent to %q, want f0,f1,f2 and never f3", got)
+	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1" {
+		t.Errorf("vm-start sent to %q, want f0,f1 and never f2 or f3", got)
 	}
 	if got := pw.wakeCalls(); len(got) != 4 {
 		t.Errorf("Wake calls = %v, want all four f-hosts woken", got)
@@ -119,22 +120,22 @@ func TestOnAllStartsNoGuestOnF3(t *testing.T) {
 // its guest off; the wake fails through the Gogios wait as before, and the
 // log says which guest was never started and how to finish.
 func TestOnNamesTheHostWhoseGuestNeverStarted(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f1") // f2 never answers
+	eng, pw := vmTestEngine(t, "f0", "f3") // f1 never answers
 	eng.monitor = &fakeMonitor{unmuteGogios: func(context.Context, io.Writer, func()) error {
 		deadline := time.Now().Add(time.Second)
-		for len(vmStarts(pw)) < 2 && time.Now().Before(deadline) {
+		for len(vmStarts(pw)) < 1 && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond)
 		}
-		return clusterNeverAnswered("r2")
+		return clusterNeverAnswered("r1")
 	}}
 
 	var log bytes.Buffer
 	if err := eng.On(context.Background(), &log); err == nil {
-		t.Fatal("On succeeded with r2 missing")
+		t.Fatal("On succeeded with r1 missing")
 	}
-	if !strings.Contains(log.String(), "never started on f2") ||
+	if !strings.Contains(log.String(), "never started on f1") ||
 		!strings.Contains(log.String(), "f3sctl power vms on") {
-		t.Errorf("log does not name f2's unstarted guest and the fix:\n%s", log.String())
+		t.Errorf("log does not name f1's unstarted guest and the fix:\n%s", log.String())
 	}
 }
 
@@ -142,7 +143,7 @@ func TestOnNamesTheHostWhoseGuestNeverStarted(t *testing.T) {
 // wake waits for the hosts' sshd and stops there -- no vm-start, and no
 // Gogios call at all, since r0/r1/r2 are down on purpose.
 func TestOnHostsOnlyStartsNoGuestAndKeepsTheMute(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f1", "f2")
+	eng, pw := vmTestEngine(t, "f0", "f1", "f3")
 	mon := &fakeMonitor{}
 	eng.monitor = mon
 
@@ -156,8 +157,8 @@ func TestOnHostsOnlyStartsNoGuestAndKeepsTheMute(t *testing.T) {
 	if got := mon.callsList(); len(got) != 0 {
 		t.Errorf("monitor calls = %v, want Gogios left alone", got)
 	}
-	if got := pw.wakeCalls(); strings.Join(got, ",") != "f0,f1,f2" {
-		t.Errorf("Wake calls = %v, want f0,f1,f2", got)
+	if got := pw.wakeCalls(); strings.Join(got, ",") != "f0,f1,f3" {
+		t.Errorf("Wake calls = %v, want f0,f1,f3", got)
 	}
 	if !strings.Contains(log.String(), "f3sctl power vms on") {
 		t.Errorf("log does not say how to start the guests:\n%s", log.String())
@@ -167,7 +168,7 @@ func TestOnHostsOnlyStartsNoGuestAndKeepsTheMute(t *testing.T) {
 // TestOnHostsOnlyFailsNamingASilentHost: a host that never answers is
 // re-woken while silent and named once the wait runs out.
 func TestOnHostsOnlyFailsNamingASilentHost(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f2")
+	eng, pw := vmTestEngine(t, "f0", "f3")
 
 	err := eng.OnHostsOnly(context.Background(), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "f1") || strings.Contains(err.Error(), "f0") {
@@ -187,15 +188,15 @@ func TestOnHostsOnlyFailsNamingASilentHost(t *testing.T) {
 // TestStartVMsStartsEveryGuestThenUnmutes: `power vms on` on hosts that are
 // up starts each guest, then waits for the cluster and un-mutes.
 func TestStartVMsStartsEveryGuestThenUnmutes(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f1", "f2")
+	eng, pw := vmTestEngine(t, "f0", "f1", "f3")
 	mon := &fakeMonitor{}
 	eng.monitor = mon
 
 	if err := eng.StartVMs(context.Background(), &bytes.Buffer{}); err != nil {
 		t.Fatalf("StartVMs: %v", err)
 	}
-	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1,f2" {
-		t.Errorf("vm-start sent to %q, want f0,f1,f2", got)
+	if got := strings.Join(vmStarts(pw), ","); got != "f0,f1" {
+		t.Errorf("vm-start sent to %q, want f0,f1", got)
 	}
 	if got := mon.callsList(); len(got) != 1 || got[0] != "unmute-gogios" {
 		t.Errorf("monitor calls = %v, want one wait-then-un-mute", got)
@@ -205,10 +206,25 @@ func TestStartVMsStartsEveryGuestThenUnmutes(t *testing.T) {
 	}
 }
 
+// TestStartVMsNeedsTheAutostartingHostToo: f3 gets no vm-start, but r2 cannot
+// answer while f3 is off, so `power vms on` still refuses.
+func TestStartVMsNeedsTheAutostartingHostToo(t *testing.T) {
+	eng, pw := vmTestEngine(t, "f0", "f1")
+	eng.monitor = &fakeMonitor{}
+
+	err := eng.StartVMs(context.Background(), &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "f3") {
+		t.Fatalf("StartVMs err = %v, want a refusal naming f3", err)
+	}
+	if got := vmStarts(pw); len(got) != 0 {
+		t.Errorf("vm-start sent to %v, want none", got)
+	}
+}
+
 // TestStartVMsRefusesWhileAHostIsDown: a host that does not answer cannot
 // start its guest, so nothing is started and Gogios is not touched.
 func TestStartVMsRefusesWhileAHostIsDown(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f2")
+	eng, pw := vmTestEngine(t, "f0", "f3")
 	mon := &fakeMonitor{}
 	eng.monitor = mon
 
@@ -227,7 +243,7 @@ func TestStartVMsRefusesWhileAHostIsDown(t *testing.T) {
 // TestStartVMsKeepsTheMuteWhenAGuestFails: a guest that will not start ends
 // the run with Gogios still muted and the host named.
 func TestStartVMsKeepsTheMuteWhenAGuestFails(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f0", "f1", "f2")
+	eng, pw := vmTestEngine(t, "f0", "f1", "f3")
 	pw.agentVerbErr = map[string]error{"f1": errors.New("vm start rocky: exit status 1")}
 	mon := &fakeMonitor{}
 	eng.monitor = mon
@@ -242,12 +258,15 @@ func TestStartVMsKeepsTheMuteWhenAGuestFails(t *testing.T) {
 }
 
 // TestOnHostStartsTheGuestOfAK3sHostOnly: `power f1 on` starts r1 once f1
-// answers; `power f3 on` is the packet alone, as before.
+// answers; `power f2 on` and `power f3 on` (r2 autostarts) are the packet alone.
 func TestOnHostStartsTheGuestOfAK3sHostOnly(t *testing.T) {
-	eng, pw := vmTestEngine(t, "f1", "f3")
+	eng, pw := vmTestEngine(t, "f1", "f2", "f3")
 
 	if err := eng.OnHost(context.Background(), &bytes.Buffer{}, "f1"); err != nil {
 		t.Fatalf("OnHost f1: %v", err)
+	}
+	if err := eng.OnHost(context.Background(), &bytes.Buffer{}, "f2"); err != nil {
+		t.Fatalf("OnHost f2: %v", err)
 	}
 	if err := eng.OnHost(context.Background(), &bytes.Buffer{}, "f3"); err != nil {
 		t.Fatalf("OnHost f3: %v", err)

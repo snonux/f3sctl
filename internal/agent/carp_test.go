@@ -66,7 +66,7 @@ func TestCARPQuiesceStopsDevdAndAutoFailback(t *testing.T) {
 	}
 }
 
-// TestCARPQuiesceIsANoOpWithoutTheCARPScript pins that f2 and f3 -- which are
+// TestCARPQuiesceIsANoOpWithoutTheCARPScript pins that f3 and f2 -- which are
 // not in the pair -- are cheap no-ops rather than failures. The engine asks
 // every host, so a failure here would abort a perfectly good shutdown.
 func TestCARPQuiesceIsANoOpWithoutTheCARPScript(t *testing.T) {

@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// k3sGuest is the vm-bhyve guest every k3s host (f0/f1/f2) runs: r0, r1 and
-// r2 are each named "rocky" on their own host. f3 also has a guest called
-// rocky, but f3 is not a k3s host and keeps vm-bhyve's own autostart, so the
+// k3sGuest is the vm-bhyve guest this verb starts: r0 on f0 and r1 on f1 are
+// each named "rocky" on their own host. On f3 "rocky" is an unrelated VM, and
+// the k3s guest is called "r2" and autostarts (Host.GuestAutostart), so the
 // engine never sends this verb there (power.Engine.startsVMs).
 const k3sGuest = "rocky"
 

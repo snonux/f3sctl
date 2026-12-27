@@ -164,7 +164,7 @@ func (sf *Surface) acResourceRoutes() []contract.Route {
 	}
 }
 
-// clusterRoutes is the cluster-wide power pair, f0/f1/f2 only, f3 excluded,
+// clusterRoutes is the cluster-wide power pair, f0/f1/f3 only, f2 excluded,
 // plus the two halves of power-on taken apart: hosts-on wakes the hosts and
 // leaves their k3s guests off, vms-on starts the guests later.
 // The every-f-host pair lives in allHostsRoutes, and per-host actions in
@@ -222,7 +222,7 @@ func (sf *Surface) clusterRoutes() []contract.Route {
 	})
 }
 
-// allHostsRoutes is the every-f-host set: f0-f3, f3 included -- the on/off
+// allHostsRoutes is the every-f-host set: f0-f3, f2 included -- the on/off
 // pair plus the AC power cycle, which is that pair with the mains plug cut
 // and restored in between (see power.Engine.CycleAll). See clusterRoutes for
 // the cluster-only pair this complements.
@@ -309,7 +309,7 @@ func (sf *Surface) fanRoutes() []contract.Route {
 			// running" and "f1 could not be probed, so assumed running" call for
 			// very different reactions from whoever is reading it, and clients
 			// are told to render this title verbatim (docs/CLIENT.md §6). Only
-			// f0/f1/f2 ever appear here -- f3 is racked separately and the plug
+			// f0/f1/f3 ever appear here -- f2 is out of the rack and the plug
 			// does not cool it, so it plays no part in this guard.
 			Fields: func(s contract.State) []contract.Field {
 				busy := sf.rackBusy(s)
@@ -445,7 +445,7 @@ func (sf *Surface) jobRoutes(rs []contract.Route) []contract.Route {
 	return rs
 }
 
-// hostList names hosts for an action title ("f0/f1/f2"), in inventory order.
+// hostList names hosts for an action title ("f0/f1/f3"), in inventory order.
 //
 // The group actions are titled from the served inventory, the same way the
 // per-host actions are, so a title never names a host the action does not

@@ -2,7 +2,7 @@
 // same power.Engine the HTTP API uses.
 //
 // The spelling is a clean break from the bash predecessor wol-f3s, whose verbs
-// had drifted into confusion -- "all" meant "wake f0/f1/f2 but not f3", and
+// had drifted into confusion -- "all" meant "wake f0/f1/f3 but not f2", and
 // "shutdown" and "shutdown-all" differed by whether they also stopped the
 // Raspberry Pis. Old spellings are rejected outright rather than aliased, so
 // muscle memory fails loudly instead of doing something unintended.
@@ -24,26 +24,27 @@ const usage = `f3sctl - control the f3s homelab
 
 Usage:
   f3sctl power status          Probe f0-f3 and the k3s nodes
-  f3sctl power on              Fans on, wake f0/f1/f2, start r0/r1/r2, un-mute Gogios
-  f3sctl power off             Export zusb, mute Gogios, stop guests, power off f0/f1/f2
+  f3sctl power on              Fans on, wake f0/f1/f3, start r0/r1/r2, un-mute Gogios
+  f3sctl power off             Export zusb, mute Gogios, stop guests, power off f0/f1/f3
                                (goes through the API: only pi0/pi1 may shut hosts down;
-                               the fans go off too, once f0/f1/f2 are silent -- f3
-                               running does not keep them on, the plug does not cool it)
+                               the fans go off too, once f0/f1/f3 are silent -- f2
+                               running does not keep them on, the plug does not cool it;
+                               f2 left the cluster on 2026-12-25, hardware defect)
   f3sctl power all on          Fans on, wake f0/f1/f2/f3, start r0/r1/r2, un-mute Gogios
-  f3sctl power all off         As "power off", but f3 too: the whole rack dark, then
+  f3sctl power all off         As "power off", but f2 too: the whole rack dark, then
                                fans off once nothing answers
   f3sctl power all cycle       Cold-cycle f0-f3: "power all off", cut f-host AC once
                                every f-host is dark, restore it, then "power all on"
                                (goes through the API, like every shutdown)
-  f3sctl power hosts on        Fans on, wake f0/f1/f2, wait for them; the k3s guests
-                               (r0/r1/r2) stay off and Gogios stays muted
-  f3sctl power vms on          Start the k3s guests on f0/f1/f2 (already up), wait
+  f3sctl power hosts on        Fans on, wake f0/f1/f3, wait for them; the k3s guests
+                               r0/r1 stay off (r2 starts with f3), Gogios muted
+  f3sctl power vms on          Start the k3s guests on f0/f1 (f3 up too), wait
                                for r0/r1/r2, un-mute Gogios (goes through the API)
-  f3sctl power f0|f1|f2|f3 on  Wake one host only (f0-f2: and start its k3s guest)
+  f3sctl power f0|f1|f2|f3 on  Wake one host only (f0/f1: and start its k3s guest)
   f3sctl power f0|f1|f2|f3 off Power off one host only (fans and Gogios untouched)
   f3sctl fans status           Rack-fan Shelly plug state
   f3sctl fans on               Switch the rack fans on
-  f3sctl fans off [--force]    Switch the rack fans off (refuses while f0/f1/f2
+  f3sctl fans off [--force]    Switch the rack fans off (refuses while f0/f1/f3
                                may still be up, or a power job is running)
   f3sctl ac status             F-host mains AC plug state (shelly2)
   f3sctl ac on                 Restore mains AC to f0-f3 (and their JetKVMs)
@@ -310,7 +311,7 @@ type powerSpelling struct {
 }
 
 // targetHosts and targetVMs are the group words of `power hosts on` (wake
-// f0/f1/f2, leave their k3s guests off) and `power vms on` (start those
+// f0/f1/f3, leave r0/r1 off) and `power vms on` (start those
 // guests). Both are reserved host names (inventory.reservedHostNames).
 const (
 	targetHosts = "hosts"
@@ -362,9 +363,9 @@ func isPowerVerb(w string) bool {
 //
 // Arity is part of every match via parsePowerArgs, and that is the whole
 // reason this exists rather than a switch on args[0]: dispatching on the
-// first word alone made `power on f3` run the CLUSTER-WIDE wake and silently
-// drop "f3" on the floor, and `power off f2` power the whole cluster off. The
-// documented per-host spelling is `power f3 on`, so writing the words the
+// first word alone made `power on f2` run the CLUSTER-WIDE wake and silently
+// drop "f2" on the floor, and `power off f3` power the whole cluster off. The
+// documented per-host spelling is `power f2 on`, so writing the words the
 // other way round is an easy mistake to make -- and it was answered by doing
 // something far larger than asked, with no warning. A near-miss is a usage
 // error here, never a cluster-wide action.

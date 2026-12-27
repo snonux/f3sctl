@@ -106,7 +106,7 @@ type plugCase struct {
 	label       string
 	statusCall  string
 	setCallFmt  string // with %t for the requested state
-	refusal     string // the busy refusal after "[f0 f3] may still be running; "
+	refusal     string // the busy refusal after "[f0 f2] may still be running; "
 	interrupted string // what guardInterrupted names as untouched
 }
 
@@ -158,11 +158,11 @@ func TestPlugOffRefusesWhileAHostMayBeRunning(t *testing.T) {
 	for _, tc := range plugCases() {
 		t.Run(tc.plug.noun, func(t *testing.T) {
 			eng := &fakePlugEngine{on: true}
-			live := hostsUp("f0", "f3")
+			live := hostsUp("f0", "f2")
 			var out bytes.Buffer
 
 			err := plugOff(context.Background(), eng, tc.plug, false, live.hosts, idleJobs(), &out)
-			want := "[f0 f3] may still be running; " + tc.refusal
+			want := "[f0 f2] may still be running; " + tc.refusal
 			if err == nil || err.Error() != want {
 				t.Fatalf("err = %v, want %q", err, want)
 			}
@@ -398,18 +398,18 @@ func TestPlugVerbReachesOnlyItsOwnPlug(t *testing.T) {
 
 // TestPlugProbesCountTheRightHosts pins which liveness probe each plug's off
 // guard uses in production, against a real engine whose inventory holds only
-// f3 (standalone: outside the fan-cooled power group, but on shelly2's mains).
+// f2 (standalone: outside the fan-cooled power group, but on shelly2's mains).
 //
 // The context is cancelled up front, so ping(8) never runs and every probed
 // host reads as unknown, i.e. running. The fan plug must judge only the power
 // group -- empty here, which fails safe as "no hosts configured" -- and the AC
-// plug every f-host, so f3 must keep `ac off` from cutting mains. Swapping the
+// plug every f-host, so f2 must keep `ac off` from cutting mains. Swapping the
 // two probes flips both answers.
 func TestPlugProbesCountTheRightHosts(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
 	cfg := testConfig(t, shelly)
 	cfg.Inventory.Hosts = []inventory.Host{
-		{Name: "f3", Role: inventory.RoleF, IP: fHostIP, SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
+		{Name: "f2", Role: inventory.RoleF, IP: fHostIP, SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
 	}
 	eng, err := power.New(cfg)
 	if err != nil {
@@ -423,7 +423,7 @@ func TestPlugProbesCountTheRightHosts(t *testing.T) {
 		want []string
 	}{
 		{fansPlug, []string{"the rack (no hosts configured)"}},
-		{acPlug, []string{"f3"}},
+		{acPlug, []string{"f2"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.plug.noun, func(t *testing.T) {

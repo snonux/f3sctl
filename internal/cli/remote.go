@@ -12,7 +12,7 @@ import (
 // parseGlobalFlags pulls the flags that apply to any command out of args.
 //
 // Hand-rolled rather than flag.FlagSet because the CLI is noun-verb
-// ("power f3 on") and the standard parser stops at the first non-flag, which
+// ("power f2 on") and the standard parser stops at the first non-flag, which
 // would make `f3sctl power off --force` behave differently from
 // `f3sctl --force power off`. Accepting them anywhere is friendlier than
 // explaining the difference.

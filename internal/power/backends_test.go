@@ -333,12 +333,12 @@ func TestOffRunsThroughFakeBackendsEndToEnd(t *testing.T) {
 // the first poweroff is sent, not interleaved with it.
 func TestOffExportsZusbBeforeAnyHostIsPoweredOff(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
-	eng := testEngine(t, shelly, "f0", "f1", "f2")
+	eng := testEngine(t, shelly, "f0", "f1", "f3")
 	eng.downProbeInterval = time.Millisecond
 
 	var mu sync.Mutex
 	live := map[string]bool{}
-	for _, name := range []string{"f0", "f1", "f2"} {
+	for _, name := range []string{"f0", "f1", "f3"} {
 		live[hostIP(t, eng, name)] = true
 	}
 	eng.isUp = func(_ context.Context, ip string) (bool, bool) {
@@ -607,8 +607,8 @@ func TestOnRunsThroughFakeBackendsEndToEnd(t *testing.T) {
 	if got := fans.setCalls(); len(got) != 1 || !got[0] {
 		t.Fatalf("fans Set calls = %v, want exactly one with on=true", got)
 	}
-	if got := power.wakeCalls(); len(got) != 3 || got[0] != "f0" || got[1] != "f1" || got[2] != "f2" {
-		t.Fatalf("Wake calls = %v, want exactly [f0 f1 f2], PowerGroup order", got)
+	if got := power.wakeCalls(); len(got) != 3 || got[0] != "f0" || got[1] != "f1" || got[2] != "f3" {
+		t.Fatalf("Wake calls = %v, want exactly [f0 f1 f3], PowerGroup order", got)
 	}
 
 	// The fans must be switched on before the first magic packet goes out --
@@ -677,7 +677,7 @@ func TestOnAbortsWhenWakeFails(t *testing.T) {
 		t.Errorf("error = %v, want it to name f1", err)
 	}
 	if got := power.wakeCalls(); len(got) != 2 || got[0] != "f0" || got[1] != "f1" {
-		t.Fatalf("Wake calls = %v, want exactly [f0 f1]: f2 must never be reached "+
+		t.Fatalf("Wake calls = %v, want exactly [f0 f1]: f3 must never be reached "+
 			"once f1's magic packet failed", got)
 	}
 }
@@ -688,12 +688,12 @@ func TestOnAbortsWhenWakeFails(t *testing.T) {
 func TestRewakeResendsToEveryHostAndLogsFailures(t *testing.T) {
 	power := &fakePower{wakeErr: map[string]error{"f1": errors.New("network is unreachable")}}
 	eng := &Engine{power: power}
-	hosts := []inventory.Host{{Name: "f0"}, {Name: "f1"}, {Name: "f2"}, {Name: "f3"}}
+	hosts := []inventory.Host{{Name: "f0"}, {Name: "f1"}, {Name: "f3"}, {Name: "f2"}}
 
 	var log bytes.Buffer
 	eng.rewake(&log, hosts)
 
-	if got := power.wakeCalls(); strings.Join(got, ",") != "f0,f1,f2,f3" {
+	if got := power.wakeCalls(); strings.Join(got, ",") != "f0,f1,f3,f2" {
 		t.Errorf("Wake calls = %v, want every host re-woken, f1's failure notwithstanding", got)
 	}
 	if !strings.Contains(log.String(), "re-sending the magic packet to f1") {

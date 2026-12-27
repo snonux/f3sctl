@@ -131,7 +131,7 @@ Each host entity also says which power actions cover it. Its `class` is
 `["host", "<role>"]`, where the role is `f` for every f-host (f0–f3, the set
 `all-on` / `all-off` act on) and `cluster` for the k3s VMs. The boolean
 `powerGroup` is `true` exactly for the hosts `power-on` / `power-off` act on
-(f0–f2 by default — see "Two power groups" below). Both come from the server's
+(f0/f1/f3 by default — see "Two power groups" below). Both come from the server's
 configured inventory: use them rather than matching host names, which will be
 wrong the moment the inventory changes.
 
@@ -140,7 +140,7 @@ are still down, and if they never answer within the un-mute budget it ends
 `failed` with "wake incomplete: … : r1" (Gogios is un-muted anyway, so the
 missing node alerts). The error names k3s nodes while the host map lists
 f-hosts, and "done" there only means "magic packet sent": r0/r1/r2 run on
-f0/f1/f2, so "… : r1" points at f1. So: if a `power-on` job fails that way, or completes and
+f0/f1/f3, so "… : r1" points at f1. So: if a `power-on` job fails that way, or completes and
 a host still has neither `ping` nor `ssh` a few minutes later, tell the user it may need a
 physical power cycle rather than letting them press the button again forever. That is the one piece of domain knowledge
 worth putting in a client, and it is about presentation, not about the API.
@@ -161,7 +161,7 @@ The `ac` entity is the same shape for the f-host mains AC plug (shelly2). It
 is **independent of power on/off**: a graceful shutdown never cuts AC, and a
 wake never restores it. Cutting AC while hosts may still be up is guarded the
 same way as `fans-off` (a `force` checkbox while any of f0–f3 may be drawing
-power — f3 included, because this plug powers all of them). Treat a hard cut
+power — f2 included, because this plug powers all of them). Treat a hard cut
 as last-resort or post-shutdown only.
 
 While **any** power job runs, on either node, both plug switches (`fans-on`,
@@ -173,21 +173,21 @@ the plugs" under the power cycle below.
 
 ### Two power groups
 
-`power-on` / `power-off` act on **f0, f1, f2** — the k3s cluster. f3 is
+`power-on` / `power-off` act on **f0, f1, f3** — the k3s cluster. f2 is
 excluded deliberately: it runs a standalone VM and is usually wanted
 independently. These are the hosts whose entity has `powerGroup: true`.
 
-`all-on` / `all-off` act on **every f-host, f3 included**. Same sequence
+`all-on` / `all-off` act on **every f-host, f2 included**. Same sequence
 otherwise: same pre-flight, same Gogios mute, same storage-master-last
-ordering, same fans-off guard (which only ever looks at f0/f1/f2 — see below).
+ordering, same fans-off guard (which only ever looks at f0/f1/f3 — see below).
 
 #### The fans may be left running
 
-The fan plug cools **f0, f1 and f2 only** — f3 is racked separately and is not
+The fan plug cools **f0, f1 and f3 only** — f2 is racked separately and is not
 on this circuit — so a shutdown switches it off once **no power-group host
-answers**, including hosts the run never touched or could not probe. f3's
+answers**, including hosts the run never touched or could not probe. f2's
 state is irrelevant to this: both `power-off` and `all-off` normally finish
-with the fans **off**, whether or not f3 is running.
+with the fans **off**, whether or not f2 is running.
 
 The fans are left running when a power-group host does not actually go
 silent — a stuck shutdown, or a probe that could not be carried out at all —
@@ -201,17 +201,17 @@ A client that wants to show "rack is cold" must read that, not assume
 `error`, where hosts did not complete their shutdown and the fans were kept on
 for the same reason.
 
-A client should not assume one implies the other. With f0–f2 up and only f3
+A client should not assume one implies the other. With f0/f1/f3 up and only f2
 down, `power-on` is absent (the cluster is already up) while `all-on` is
 offered. Render whichever the server gives you.
 
 #### Hosts without their k3s guests
 
-The k3s hosts f0–f2 do not autostart r0/r1/r2; every wake of them
+The k3s hosts f0/f1/f3 do not autostart r0/r1/r2; every wake of them
 (`power-on`, `all-on`, `f0-on` …) starts the guests itself. Two more actions
 on the power folder take that apart:
 
-- `hosts-on` (`POST /power/hosts/on`, CLI `power hosts on`) wakes f0–f2 and
+- `hosts-on` (`POST /power/hosts/on`, CLI `power hosts on`) wakes f0/f1/f3 and
   waits until each answers SSH. It starts no guest and leaves Gogios muted:
   the cluster's hosts up, Kubernetes down. Offered whenever `power-on` is.
 - `vms-on` (`POST /power/vms/on`, CLI `power vms on`) starts the guests,
@@ -420,11 +420,11 @@ than a spinner:
 { "class": ["job"],
   "properties": {
     "id": "c8fe5f2131c26ed3", "action": "off", "state": "running",
-    "step": "shutting down f2",
+    "step": "shutting down f3",
     "updated": "2026-08-08T19:12:41Z",
     "hosts": {
       "f1": {"phase": "done",       "detail": "powered off"},
-      "f2": {"phase": "confirming", "detail": "accepted; waiting for it to go silent"},
+      "f3": {"phase": "confirming", "detail": "accepted; waiting for it to go silent"},
       "f0": {"phase": "pending"}
     } } }
 ```
@@ -532,8 +532,8 @@ A correct client shows a confirmation with that sentence as its text, and sends
 `force=true` only if the user agrees. When the rack is cold the same action
 arrives with no `fields` at all, and the client shows a plain button — with no
 code that knows the word "force". Note that this guard only ever names f0, f1
-or f2: f3 is racked separately and the plug does not cool it, so f3's state
-never appears here, even while `power off` (which never touches f3) leaves it
+or f3: f2 is racked separately and the plug does not cool it, so f2's state
+never appears here, even while `power off` (which never touches f2) leaves it
 running.
 
 The parenthesis is the reason, and it varies. `f1 still running` is the rack
@@ -558,8 +558,8 @@ cold, the field is omitted — but the confirming probe can still find a host up
 and a request sent **without** `force` then comes back `409` even though nothing
 in the response ever offered the field to withhold.
 
-`fans-off` only ever names f0/f1/f2 (the plug does not cool f3). `ac-off` names
-every f-host including f3 (shelly2 cuts mains to all of them).
+`fans-off` only ever names f0/f1/f3 (the plug does not cool f2). `ac-off` names
+every f-host including f2 (shelly2 cuts mains to all of them).
 
 Do not treat this 409 like the others in §7 (re-fetch and re-render, hope the
 next snapshot agrees with the probe that just ran). It is not guaranteed to
@@ -699,7 +699,7 @@ the Gogios actions — the mute pair and `gogios cache clear` — are only on
   "links": [ { "rel": ["status"], "href": "/cgi-bin/f3sctl/status" }, ... ],
   "actions": [
     { "name": "power-off", "method": "POST", "href": "/cgi-bin/f3sctl/power/off" },
-    { "name": "f3-on",     "method": "POST", "href": "/cgi-bin/f3sctl/power/f3/on" } ] }
+    { "name": "f2-on",     "method": "POST", "href": "/cgi-bin/f3sctl/power/f2/on" } ] }
 ```
 
 ```json
@@ -767,7 +767,7 @@ project assumes — you will never see the refusal anyway.
   the root's folders and the read-only resources is rendering the whole API.
   Nested under those folders (not on the root): `fans` and `ac` under AC
   control, `monitoring` and the Gogios drill-downs under Gogios
-- action `name`s: `power-on`, `power-off`, `hosts-on`, `vms-on`, `f3-on`, `f3-off`, `fans-on`,
+- action `name`s: `power-on`, `power-off`, `hosts-on`, `vms-on`, `f2-on`, `f2-off`, `fans-on`,
   `fans-off`, `ac-on`, `ac-off`, `monitoring-mute`, `monitoring-unmute`,
   `gogios-cache-clear` — advertised where their section folder puts them
   (host power on `/power`; Shelly plug switches on `/ac-control`; the mute

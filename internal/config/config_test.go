@@ -575,7 +575,7 @@ func TestLoadRoundTripsTheInventoryStandaloneFlag(t *testing.T) {
 	override := filepath.Join(dir, "override.json")
 	body := `{"inventory":{"hosts":[
 		{"name":"f0","role":"f","standalone":false},{"name":"f1","role":"f","standalone":false},
-		{"name":"f2","role":"f","standalone":true},{"name":"f3","role":"f","standalone":false}]}}`
+		{"name":"f3","role":"f","standalone":true},{"name":"f2","role":"f","standalone":false}]}}`
 	if err := os.WriteFile(override, []byte(body), 0o600); err != nil {
 		t.Fatalf("writing fixture: %v", err)
 	}
@@ -587,8 +587,8 @@ func TestLoadRoundTripsTheInventoryStandaloneFlag(t *testing.T) {
 	for _, h := range cfg.Inventory.PowerGroup() {
 		group = append(group, h.Name)
 	}
-	if !reflect.DeepEqual(group, []string{"f0", "f1", "f3"}) {
-		t.Errorf("PowerGroup = %v, want [f0 f1 f3]: f2 is the configured standalone host", group)
+	if !reflect.DeepEqual(group, []string{"f0", "f1", "f2"}) {
+		t.Errorf("PowerGroup = %v, want [f0 f1 f2]: f3 is the configured standalone host", group)
 	}
 	if cfg.Inventory.ShellyIP != Default().Inventory.ShellyIP {
 		t.Errorf("ShellyIP = %q, want the default kept (absent key)", cfg.Inventory.ShellyIP)
@@ -609,8 +609,8 @@ func TestLoadInventoryOverlayCases(t *testing.T) {
 		{"hosts null", `{"inventory":{"hosts":null}}`, ""},
 		{"hosts empty", `{"inventory":{"hosts":[]}}`, "hosts is empty"},
 		{"standalone missing", `{"inventory":{"hosts":[
-			{"name":"f0","role":"f","standalone":false},{"name":"f3","role":"f"}]}}`,
-			`hosts[1] (f3): role "f" needs an explicit "standalone"`},
+			{"name":"f0","role":"f","standalone":false},{"name":"f2","role":"f"}]}}`,
+			`hosts[1] (f2): role "f" needs an explicit "standalone"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "f3sctl.json")

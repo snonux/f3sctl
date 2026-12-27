@@ -115,15 +115,15 @@ func TestActionAvailability(t *testing.T) {
 	}
 
 	allUp := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{fHost("f0", true), fHost("f1", true), fHost("f2", true), fHost("f3", true)},
+		Hosts: []power.HostStatus{fHost("f0", true), fHost("f1", true), fHost("f3", true), fHost("f2", true)},
 		Fans:  power.FansState{On: true},
 	})
 	allDown := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{fHost("f0", false), fHost("f1", false), fHost("f2", false), fHost("f3", false)},
+		Hosts: []power.HostStatus{fHost("f0", false), fHost("f1", false), fHost("f3", false), fHost("f2", false)},
 		Fans:  power.FansState{On: false},
 	})
 	partial := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{fHost("f0", true), fHost("f1", false), fHost("f2", true), fHost("f3", false)},
+		Hosts: []power.HostStatus{fHost("f0", true), fHost("f1", false), fHost("f3", true), fHost("f2", false)},
 		Fans:  power.FansState{On: true},
 	})
 	busy := powerapi.WithSnapshot(contract.State{Job: &coordination.Job{State: coordination.JobRunning, Action: "off"}}, powerapi.Snapshot{
@@ -153,18 +153,18 @@ func TestActionAvailability(t *testing.T) {
 		{"all down", allDown, "power-on", true, "there is something to wake"},
 		{"all down", allDown, "power-off", false, "nothing to stop"},
 		{"partial", partial, "power-on", true, "f1 is still down"},
-		{"partial", partial, "power-off", true, "f0 and f2 are still up"},
-		{"all up", allUp, "f3-on", false, "f3 already answers"},
-		{"all up", allUp, "f3-off", true, "f3 answers"},
-		{"all down", allDown, "f3-on", true, "f3 is off"},
-		{"all down", allDown, "f3-off", false, "f3 is already off"},
+		{"partial", partial, "power-off", true, "f0 and f3 are still up"},
+		{"all up", allUp, "f2-on", false, "f2 already answers"},
+		{"all up", allUp, "f2-off", true, "f2 answers"},
+		{"all down", allDown, "f2-on", true, "f2 is off"},
+		{"all down", allDown, "f2-off", false, "f2 is already off"},
 
 		// A running job withholds every power action. This is what lets a
 		// client grey out buttons without knowing anything about 409.
 		{"job running", busy, "power-on", false, "a job is running"},
 		{"job running", busy, "power-off", false, "a job is running"},
-		{"job running", busy, "f3-on", false, "a job is running"},
-		{"job running", busy, "f3-off", false, "a job is running"},
+		{"job running", busy, "f2-on", false, "a job is running"},
+		{"job running", busy, "f2-off", false, "a job is running"},
 
 		{"fans on", allUp, "fans-on", false, "already on"},
 		{"fans on", allUp, "fans-off", true, "on, so it can be switched off"},
@@ -192,7 +192,7 @@ func TestActionAvailability(t *testing.T) {
 	// failure on 2026-08-08, when f3 was offered f3-off 48 seconds after
 	// waking and the zusb pre-flight got "connection refused".
 	midBoot := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{booting("f0"), booting("f1"), booting("f2"), booting("f3")},
+		Hosts: []power.HostStatus{booting("f0"), booting("f1"), booting("f3"), booting("f2")},
 		Fans:  power.FansState{On: true},
 	})
 	cases = append(cases,
@@ -209,7 +209,7 @@ func TestActionAvailability(t *testing.T) {
 			action string
 			want   bool
 			why    string
-		}{"mid-boot", midBoot, "f3-off", false, "no sshd yet, so a shutdown could only fail"},
+		}{"mid-boot", midBoot, "f2-off", false, "no sshd yet, so a shutdown could only fail"},
 	)
 
 	for _, tc := range cases {
@@ -260,7 +260,7 @@ func TestFansOffForceField(t *testing.T) {
 }
 
 // TestACOffForceFieldIncludesF3 pins that the AC-off advertisement looks at
-// every f-host: only-f3-up must still require force, unlike fans-off.
+// every f-host: only-f2-up must still require force, unlike fans-off.
 func TestACOffForceFieldIncludesF3(t *testing.T) {
 	r, ok := routeByName("ac-off")
 	if !ok {
@@ -268,21 +268,21 @@ func TestACOffForceFieldIncludesF3(t *testing.T) {
 	}
 
 	onlyF3 := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{{Name: "f3", Role: "f", Ping: true, PingKnown: true}},
+		Hosts: []power.HostStatus{{Name: "f2", Role: "f", Ping: true, PingKnown: true}},
 		AC:    power.ACState{On: true},
 	})
 	fields := r.FieldsFor(onlyF3)
 	if len(fields) != 1 || fields[0].Name != "force" {
-		t.Fatalf("expected a force field while only f3 is up, got %+v", fields)
+		t.Fatalf("expected a force field while only f2 is up, got %+v", fields)
 	}
-	if !strings.Contains(fields[0].Title, "f3") {
-		t.Errorf("title = %q, want it to name f3", fields[0].Title)
+	if !strings.Contains(fields[0].Title, "f2") {
+		t.Errorf("title = %q, want it to name f2", fields[0].Title)
 	}
 
 	cold := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
 		Hosts: []power.HostStatus{
 			{Name: "f0", Role: "f", PingKnown: true},
-			{Name: "f3", Role: "f", PingKnown: true},
+			{Name: "f2", Role: "f", PingKnown: true},
 		},
 		AC: power.ACState{On: true},
 	})
@@ -310,7 +310,7 @@ func TestFansOffForceFieldWhenTheRackCouldNotBeProbed(t *testing.T) {
 
 	// Ping false, PingKnown false: the probe never reached a conclusion.
 	unprobed := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
-		Hosts: []power.HostStatus{{Name: "f0", Role: "f"}, {Name: "f3", Role: "f"}},
+		Hosts: []power.HostStatus{{Name: "f0", Role: "f"}, {Name: "f2", Role: "f"}},
 		Fans:  power.FansState{On: true},
 	})
 
@@ -424,7 +424,7 @@ func TestMonitoringUnmuteIsReachableWithTheFleetUp(t *testing.T) {
 		Hosts: []power.HostStatus{
 			{Name: "f0", Role: "f", Ping: true, SSH: true},
 			{Name: "f1", Role: "f", Ping: true, SSH: true},
-			{Name: "f2", Role: "f", Ping: true, SSH: true},
+			{Name: "f3", Role: "f", Ping: true, SSH: true},
 		},
 	}), []gogios.GatewayMute{
 		{Name: "blowfish", Muted: true},
@@ -517,7 +517,7 @@ func TestMonitoringActionsWithheldWhenUnknown(t *testing.T) {
 //
 // relayd load-balances pi0 and pi1, so the node answering a request is often
 // not the node running the job. Judging availability on local job state alone
-// made the idle node advertise power-off, f0-off, f1-off and f2-off during a
+// made the idle node advertise power-off, f0-off, f1-off and f3-off during a
 // live shutdown -- every one of which 409s on contact. Observed 2026-08-09:
 // pi1 correctly offered only fans-off while pi0 offered five power actions.
 //
@@ -531,7 +531,7 @@ func TestPowerActionsWithheldWhileThePeerIsBusy(t *testing.T) {
 	hosts := []power.HostStatus{
 		{Name: "f0", Role: "f", Ping: true, SSH: true},
 		{Name: "f1", Role: "f", Ping: true, SSH: true},
-		{Name: "f2", Role: "f", Ping: true, SSH: true},
+		{Name: "f3", Role: "f", Ping: true, SSH: true},
 	}
 	// Two fixtures, plugs on and plugs off, so each plug switch is checked in
 	// the state that would otherwise offer it. Job is nil in both: this node
@@ -582,28 +582,28 @@ func isJobGatedPath(path string) bool {
 }
 
 // TestAllActionsAccountForF3 pins that the all-on/all-off pair is judged
-// against f3 as well, not just the cluster three.
+// against f2 as well, not just the cluster three.
 //
-// With f0-f2 up and only f3 down, "power on" is correctly withheld -- the
+// With f0/f1/f3 up and only f2 down, "power on" is correctly withheld -- the
 // cluster is already up -- but "all-on" must still be offered, or the group
-// that exists specifically to include f3 would ignore it.
+// that exists specifically to include f2 would ignore it.
 func TestAllActionsAccountForF3(t *testing.T) {
 	onlyF3Down := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
 		Hosts: []power.HostStatus{
 			{Name: "f0", Role: "f", Ping: true, SSH: true},
 			{Name: "f1", Role: "f", Ping: true, SSH: true},
-			{Name: "f2", Role: "f", Ping: true, SSH: true},
-			{Name: "f3", Role: "f", Ping: false, SSH: false},
+			{Name: "f3", Role: "f", Ping: true, SSH: true},
+			{Name: "f2", Role: "f", Ping: false, SSH: false},
 		},
 	})
 
 	if r, ok := routeByName("power-on"); ok && r.IsAvailable(onlyF3Down) {
-		t.Error("power-on offered with the whole cluster up; it ignores f3 by design")
+		t.Error("power-on offered with the whole cluster up; it ignores f2 by design")
 	}
 	if r, ok := routeByName("all-on"); !ok {
 		t.Fatal("no all-on action")
 	} else if !r.IsAvailable(onlyF3Down) {
-		t.Error("all-on withheld while f3 is down; the group exists to include f3")
+		t.Error("all-on withheld while f2 is down; the group exists to include f2")
 	}
 }
 
@@ -614,8 +614,8 @@ func TestAllOffNeedsSSHNotPing(t *testing.T) {
 		Hosts: []power.HostStatus{
 			{Name: "f0", Role: "f", Ping: true, SSH: false},
 			{Name: "f1", Role: "f", Ping: true, SSH: false},
-			{Name: "f2", Role: "f", Ping: true, SSH: false},
 			{Name: "f3", Role: "f", Ping: true, SSH: false},
+			{Name: "f2", Role: "f", Ping: true, SSH: false},
 		},
 	})
 	r, ok := routeByName("all-off")
@@ -643,7 +643,7 @@ func TestAllCycleNeedsAReadableACPlugAndNoJob(t *testing.T) {
 
 	allOff := powerapi.WithSnapshot(contract.State{}, powerapi.Snapshot{
 		Hosts: []power.HostStatus{
-			{Name: "f0", Role: "f"}, {Name: "f3", Role: "f"},
+			{Name: "f0", Role: "f"}, {Name: "f2", Role: "f"},
 		},
 	})
 	if !r.IsAvailable(allOff) {

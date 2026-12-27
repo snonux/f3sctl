@@ -92,7 +92,7 @@ func indexOf(steps []string, step string) int {
 
 // TestCycleAllOrdersOffACOffACOnThenWake pins the whole point of the cycle:
 // every host is powered off before AC is cut, AC comes back before any magic
-// packet goes out, and every f-host -- f3 included -- is woken afterwards.
+// packet goes out, and every f-host -- f2 included -- is woken afterwards.
 func TestCycleAllOrdersOffACOffACOnThenWake(t *testing.T) {
 	rig := newCycleRig(t, "f0", "f1", "f2", "f3")
 
@@ -163,7 +163,7 @@ func TestCycleAllKeepsNFSWhenGuestStopFails(t *testing.T) {
 // `ac off --force` -- and must not wake anything either.
 func TestCycleAllLeavesACAloneWhenTheShutdownFails(t *testing.T) {
 	rig := newCycleRig(t, "f0", "f1", "f2", "f3")
-	rig.power.powerOffErr = map[string]error{"f2": errors.New("ssh: connection refused")}
+	rig.power.powerOffErr = map[string]error{"f3": errors.New("ssh: connection refused")}
 
 	err := rig.eng.CycleAll(context.Background(), &rig.log)
 	if err == nil || !strings.Contains(err.Error(), "before touching AC") {
@@ -179,13 +179,13 @@ func TestCycleAllLeavesACAloneWhenTheShutdownFails(t *testing.T) {
 // TestCycleAllRefusesToCutACUnderAHostStillAnswering covers the strict dark
 // check: a host the shutdown believed gone but which still answers (here one
 // whose poweroff "succeeded" without it ever going silent is simulated by
-// keeping f3 live after the off) keeps AC on.
+// keeping f2 live after the off) keeps AC on.
 func TestCycleAllRefusesToCutACUnderAHostStillAnswering(t *testing.T) {
-	rig := newCycleRig(t, "f0", "f1", "f2")
-	f3 := hostIP(t, rig.eng, "f3")
+	rig := newCycleRig(t, "f0", "f1", "f3")
+	f2 := hostIP(t, rig.eng, "f2")
 	base := rig.eng.isUp
 	rig.eng.isUp = func(ctx context.Context, ip string) (bool, bool) {
-		if ip == f3 {
+		if ip == f2 {
 			// Silent to the single-ping skip in the shutdown pre-flight,
 			// then back: the stricter AC check must still catch it.
 			return rig.power.calls() != nil, true
@@ -198,7 +198,7 @@ func TestCycleAllRefusesToCutACUnderAHostStillAnswering(t *testing.T) {
 		t.Fatalf("err = %v, want the AC cut refused", err)
 	}
 	if i := indexOf(rig.seq.get(), "ac:false"); i >= 0 {
-		t.Errorf("AC was cut with f3 still answering: %v", rig.seq.get())
+		t.Errorf("AC was cut with f2 still answering: %v", rig.seq.get())
 	}
 }
 

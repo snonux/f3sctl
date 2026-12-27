@@ -8,7 +8,7 @@ import (
 	"git.buetow.org/f3sctl/internal/config"
 )
 
-// The k3s hosts f0/f1/f2 boot with their guest (r0/r1/r2) off, and f3sctl
+// The k3s hosts f0/f1 boot with their guest (r0/r1) off, and f3sctl
 // starts it with the agent's vm-start verb, over SSH, with the key that is
 // pinned to pi0/pi1 (see power/vms.go). This file decides where a command
 // that starts a guest runs, by the same reasoning as shutdowns (isShutdown):
@@ -28,9 +28,9 @@ func isVMStart(args []string) bool {
 
 // startsGuests reports whether args name a command that starts a k3s guest
 // over SSH: `power vms on`, and every wake of a k3s host -- `power on`,
-// `power all on` (f3 is woken, but only f0-f2 get a guest started), `power
-// fN on` for a power-group host. `power hosts on` and `power f3 on` start no
-// guest and need no key.
+// `power all on` (all are woken, but only f0/f1 get a guest started), `power
+// fN on` for one of those two. `power hosts on` and `power f2|f3 on` start no
+// guest and need no key: r2 autostarts on f3 (inventory.GuestStartHosts).
 func startsGuests(cfg config.Config, args []string) bool {
 	if len(args) == 0 || args[0] != "power" {
 		return false
@@ -45,7 +45,7 @@ func startsGuests(cfg config.Config, args []string) bool {
 	case targetHosts:
 		return false
 	}
-	for _, h := range cfg.Inventory.PowerGroup() {
+	for _, h := range cfg.Inventory.GuestStartHosts() {
 		if h.Name == sp.target {
 			return true
 		}

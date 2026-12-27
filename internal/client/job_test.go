@@ -159,16 +159,16 @@ func TestWaitForJobIgnoresTheOtherNodesJob(t *testing.T) {
 // the job's own error message is shown alongside its state, and the wait
 // ends (with the status re-rendered) rather than polling on.
 func TestWaitForJobReportsAFailedJobsError(t *testing.T) {
-	api := newFakeJobAPI(t, jobEntity(map[string]any{"id": "mine", "state": "failed", "error": "f2 did not wake"}))
+	api := newFakeJobAPI(t, jobEntity(map[string]any{"id": "mine", "state": "failed", "error": "f3 did not wake"}))
 	c, out := newJobClient(t, api, config.Default(), fastPoll(0))
 
 	// A failed job is the wait's error, so the CLI exits non-zero -- it
 	// used to return nil and a failed remote shutdown exited 0.
 	err := c.waitForJob(context.Background(), mustRoot(t, c), "mine", 0)
-	if !errors.Is(err, errJobNotDone) || !strings.Contains(err.Error(), "f2 did not wake") {
+	if !errors.Is(err, errJobNotDone) || !strings.Contains(err.Error(), "f3 did not wake") {
 		t.Fatalf("waitForJob = %v, want errJobNotDone carrying the job's error", err)
 	}
-	if got := out.String(); !strings.Contains(got, "job failed: f2 did not wake") {
+	if got := out.String(); !strings.Contains(got, "job failed: f3 did not wake") {
 		t.Errorf("output %q lacks the job's failure", got)
 	}
 	if got := api.hits(); got != 1 {

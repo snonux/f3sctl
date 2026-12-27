@@ -78,17 +78,17 @@ func TestFansOffKeepsFansOnForSSHOnlyHost(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
 	eng := testEngine(t, shelly)
 	eng.isUp = icmpFiltered
-	eng.probe = sshOnly{hostIP(t, eng, "f2"): true}
+	eng.probe = sshOnly{hostIP(t, eng, "f3"): true}
 
 	leftOn, err := eng.fansOffOnceTheRackIsIdle(context.Background(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("fansOffOnceTheRackIsIdle: %v", err)
 	}
-	if len(leftOn) != 1 || leftOn[0] != "f2" {
-		t.Errorf("left on for %v, want [f2]", leftOn)
+	if len(leftOn) != 1 || leftOn[0] != "f3" {
+		t.Errorf("left on for %v, want [f3]", leftOn)
 	}
 	if got := shelly.SetCalls(); len(got) != 0 {
-		t.Errorf("Switch.Set calls = %v, want none while f2 answers sshd", got)
+		t.Errorf("Switch.Set calls = %v, want none while f3 answers sshd", got)
 	}
 
 	// Negative: with sshd silent too, the rack is idle and the fans go off.

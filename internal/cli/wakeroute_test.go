@@ -88,10 +88,10 @@ func TestIsWake(t *testing.T) {
 	}{
 		{[]string{"power", "on"}, true},
 		{[]string{"power", "all", "on"}, true},
-		{[]string{"power", "f3", "on"}, true},
+		{[]string{"power", "f2", "on"}, true},
 		{[]string{"power", "off"}, false},
 		{[]string{"power", "status"}, false},
-		{[]string{"power", "on", "f3"}, false}, // malformed: left to the usage error
+		{[]string{"power", "on", "f2"}, false}, // malformed: left to the usage error
 		{[]string{"fans", "on"}, false},
 		{nil, false},
 	} {
@@ -195,7 +195,7 @@ func wakeFromLaptop(t *testing.T, apiURL string, withKey bool, args ...string) (
 // TestOffLANWakeGoesThroughTheAPI: the laptop on the Wi-Fi with an API key
 // configured wakes through the API, and nothing is done locally.
 func TestOffLANWakeGoesThroughTheAPI(t *testing.T) {
-	for _, args := range [][]string{{"power", "on"}, {"power", "all", "on"}, {"power", "f3", "on"}} {
+	for _, args := range [][]string{{"power", "on"}, {"power", "all", "on"}, {"power", "f2", "on"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			srv, hits := countingAPI(t)
 			stderr, shelly, err := wakeFromLaptop(t, srv.URL, true, args...)
@@ -220,7 +220,7 @@ func TestOffLANWakeGoesThroughTheAPI(t *testing.T) {
 // TestOffLANWakeWithoutAKeyIsRefused: no API to fall back on, so the wake
 // fails loudly instead of sending a packet nobody receives and succeeding.
 func TestOffLANWakeWithoutAKeyIsRefused(t *testing.T) {
-	for _, args := range [][]string{{"power", "on"}, {"power", "all", "on"}, {"power", "f3", "on"}} {
+	for _, args := range [][]string{{"power", "on"}, {"power", "all", "on"}, {"power", "f2", "on"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			srv, hits := countingAPI(t)
 			_, shelly, err := wakeFromLaptop(t, srv.URL, false, args...)
@@ -274,11 +274,11 @@ func TestLocalFlagRefusesAnOffLANWake(t *testing.T) {
 		{"--local power on", laptop, false, []string{"--local", "power", "on"},
 			[]string{"--local was given", "no packet was sent", "Drop --local", "lab LAN"}},
 		{"-l power all on", laptop, false, []string{"-l", "power", "all", "on"}, []string{"--local was given"}},
-		{"--local power f3 on", laptop, false, []string{"--local", "power", "f3", "on"}, []string{"--local was given"}},
-		{"RunLocal off the LAN", laptop, true, []string{"power", "f3", "on"}, []string{"--local was given"}},
-		{"--local with no interfaces", fixedAddrs(nil), false, []string{"--local", "power", "f3", "on"},
+		{"--local power f2 on", laptop, false, []string{"--local", "power", "f2", "on"}, []string{"--local was given"}},
+		{"RunLocal off the LAN", laptop, true, []string{"power", "f2", "on"}, []string{"--local was given"}},
+		{"--local with no interfaces", fixedAddrs(nil), false, []string{"--local", "power", "f2", "on"},
 			[]string{"--local was given"}},
-		{"--local with an unreadable interface list", broken, false, []string{"--local", "power", "f3", "on"},
+		{"--local with an unreadable interface list", broken, false, []string{"--local", "power", "f2", "on"},
 			[]string{"boom", "Drop --local"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -324,8 +324,8 @@ func TestLocalFlagWakesOnTheLAN(t *testing.T) {
 		forceLocal bool
 		args       []string
 	}{
-		{"--local power f3 on", false, []string{"--local", "power", "f3", "on"}},
-		{"RunLocal power f3 on", true, []string{"power", "f3", "on"}},
+		{"--local power f2 on", false, []string{"--local", "power", "f2", "on"}},
+		{"RunLocal power f2 on", true, []string{"power", "f2", "on"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stdout, _, hits, err := wakeWithAddrs(t, onLANOf("127.0.0.1"), tc.forceLocal, tc.args...)
@@ -335,7 +335,7 @@ func TestLocalFlagWakesOnTheLAN(t *testing.T) {
 			if hits != 0 {
 				t.Errorf("API hits = %d, want none under --local", hits)
 			}
-			if !strings.Contains(stdout, "f3") {
+			if !strings.Contains(stdout, "f2") {
 				t.Errorf("stdout = %q, want the local wake's output", stdout)
 			}
 		})
@@ -381,7 +381,7 @@ func TestOnLANWakeStaysLocal(t *testing.T) {
 	cfg.APIURL, cfg.APIKeyFile = lab.APIURL, lab.APIKeyFile
 
 	var out, errBuf bytes.Buffer
-	err := run(context.Background(), cfg, []string{"power", "f3", "on"}, &out, &errBuf, nil, false,
+	err := run(context.Background(), cfg, []string{"power", "f2", "on"}, &out, &errBuf, nil, false,
 		runSeams{liveHosts: hostsUp().hosts, interfaceAddrs: onLANOf(cfg.Inventory.Broadcast)})
 	if err != nil {
 		t.Errorf("local wake on the lab LAN: %v", err)
@@ -392,7 +392,7 @@ func TestOnLANWakeStaysLocal(t *testing.T) {
 	if strings.Contains(errBuf.String(), "lab LAN") {
 		t.Errorf("stderr = %q, want no off-LAN notice on the lab LAN", errBuf.String())
 	}
-	if !strings.Contains(out.String(), "f3") {
+	if !strings.Contains(out.String(), "f2") {
 		t.Errorf("stdout = %q, want the local wake's output", out.String())
 	}
 }

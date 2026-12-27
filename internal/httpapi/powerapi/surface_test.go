@@ -13,7 +13,7 @@ import (
 
 // TestHostCountsFollowAConfiguredInventory checks the availability counts
 // against an inventory that differs from the compiled-in one: the standalone
-// host is flagged by data (f9, while an unflagged f3 is a cluster host), an
+// host is flagged by data (f9, while an unflagged f2 is a cluster host), an
 // extra f-host is counted, and a snapshot entry the inventory does not know --
 // even one with Role f -- is not, nor are the k3s guests.
 //
@@ -24,7 +24,7 @@ import (
 func TestHostCountsFollowAConfiguredInventory(t *testing.T) {
 	inv := inventory.Inventory{Hosts: []inventory.Host{
 		{Name: "f0", Role: inventory.RoleF},
-		{Name: "f3", Role: inventory.RoleF},
+		{Name: "f2", Role: inventory.RoleF},
 		{Name: "f9", Role: inventory.RoleF, Standalone: true},
 		{Name: "r0", Role: inventory.RoleCluster},
 	}}
@@ -32,7 +32,7 @@ func TestHostCountsFollowAConfiguredInventory(t *testing.T) {
 	s := WithSnapshot(contract.State{}, Snapshot{
 		Hosts: []power.HostStatus{
 			{Name: "f0", Role: "f"},
-			{Name: "f3", Role: "f", Ping: true},
+			{Name: "f2", Role: "f", Ping: true},
 			{Name: "f9", Role: "f", Ping: true, SSH: true},
 			{Name: "stray", Role: "f", Ping: true, SSH: true},
 			{Name: "r0", Role: "cluster", Ping: true, SSH: true},
@@ -40,10 +40,10 @@ func TestHostCountsFollowAConfiguredInventory(t *testing.T) {
 	})
 
 	if up, sshUp, total := sf.clusterHostsUp(s); up != 1 || sshUp != 0 || total != 2 {
-		t.Errorf("clusterHostsUp = (%d, %d, %d), want (1, 0, 2): f0 down, f3 ping-only", up, sshUp, total)
+		t.Errorf("clusterHostsUp = (%d, %d, %d), want (1, 0, 2): f0 down, f2 ping-only", up, sshUp, total)
 	}
 	if up, sshUp, total := sf.everyFHostUp(s); up != 2 || sshUp != 1 || total != 3 {
-		t.Errorf("everyFHostUp = (%d, %d, %d), want (2, 1, 3): f9 up, f3 ping-only", up, sshUp, total)
+		t.Errorf("everyFHostUp = (%d, %d, %d), want (2, 1, 3): f9 up, f2 ping-only", up, sshUp, total)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestGuardsNeedTheInventory(t *testing.T) {
 // /status's host entities: true exactly for the members of the configured
 // inventory's power group, so a client can judge power-on/power-off without
 // re-deriving the group from host names (docs/client-reference.js relies on
-// it). The custom inventory flags f1 standalone and leaves f3 unflagged, so
+// it). The custom inventory flags f1 standalone and leaves f2 unflagged, so
 // the property must follow the flag, not the name.
 func TestStatusMarksThePowerGroupOnHostEntities(t *testing.T) {
 	custom := inventory.Default()
@@ -88,8 +88,8 @@ func TestStatusMarksThePowerGroupOnHostEntities(t *testing.T) {
 		h.Standalone = h.Name == "f1"
 	}
 	snapshot := []power.HostStatus{
-		{Name: "f0", Role: "f"}, {Name: "f1", Role: "f"}, {Name: "f2", Role: "f"},
-		{Name: "f3", Role: "f"}, {Name: "r0", Role: "cluster"}, {Name: "pi0", Role: "f"},
+		{Name: "f0", Role: "f"}, {Name: "f1", Role: "f"}, {Name: "f3", Role: "f"},
+		{Name: "f2", Role: "f"}, {Name: "r0", Role: "cluster"}, {Name: "pi0", Role: "f"},
 	}
 
 	for _, tc := range []struct {
@@ -98,9 +98,9 @@ func TestStatusMarksThePowerGroupOnHostEntities(t *testing.T) {
 		want map[string]bool
 	}{
 		{"default", inventory.Default(),
-			map[string]bool{"f0": true, "f1": true, "f2": true, "f3": false, "r0": false, "pi0": false}},
+			map[string]bool{"f0": true, "f1": true, "f3": true, "f2": false, "r0": false, "pi0": false}},
 		{"f1 standalone", custom,
-			map[string]bool{"f0": true, "f1": false, "f2": true, "f3": true, "r0": false, "pi0": false}},
+			map[string]bool{"f0": true, "f1": false, "f3": true, "f2": true, "r0": false, "pi0": false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sf := testNew(tc.inv)
@@ -129,7 +129,7 @@ func TestStatusMarksThePowerGroupOnHostEntities(t *testing.T) {
 // TestGroupActionTitlesNameTheInventorysHosts pins that the group power
 // actions are titled from the served inventory, like the per-host ones: a
 // renamed inventory (g0/g1 in the power group, g9 standalone) must not be
-// offered "Power off f0/f1/f2", and an empty one says so rather than naming
+// offered "Power off f0/f1/f3", and an empty one says so rather than naming
 // nobody.
 func TestGroupActionTitlesNameTheInventorysHosts(t *testing.T) {
 	renamed := inventory.Inventory{Hosts: []inventory.Host{
@@ -145,8 +145,8 @@ func TestGroupActionTitlesNameTheInventorysHosts(t *testing.T) {
 		want map[string]string
 	}{
 		{"default", inventory.Default(), map[string]string{
-			"power-on":  "Power on f0/f1/f2",
-			"power-off": "Power off f0/f1/f2",
+			"power-on":  "Power on f0/f1/f3",
+			"power-off": "Power off f0/f1/f3",
 			"all-on":    "Power on every f-host (f0/f1/f2/f3)",
 			"all-off":   "Power off every f-host (f0/f1/f2/f3)",
 			"all-cycle": "Power-cycle every f-host through mains AC (f0/f1/f2/f3)",

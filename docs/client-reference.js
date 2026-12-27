@@ -258,8 +258,8 @@ async function selftest() {
   check(!!action(power, 'power-off') === (!jobRunning && hosts.some((h) => h.powerGroup && h.ssh)),
     'power-off is offered exactly when something answers SSH and no job is running');
 
-  // "all" covers f3 as well, so it is judged against a different host set than
-  // power-on -- with only f3 down, power-on is correctly absent and all-on is
+  // "all" covers f2 as well, so it is judged against a different host set than
+  // power-on -- with only f2 down, power-on is correctly absent and all-on is
   // not.
   const everyFUp = hosts.filter((h) => h.fHost).every((h) => h.ping || h.ssh);
   check(!!action(power, 'all-on') === (!jobRunning && !everyFUp),
@@ -277,13 +277,13 @@ async function selftest() {
 
   // A host that could not be probed counts as running: the fan plug cools the
   // rack, and an unmeasured host is not a host known to be off. That is the
-  // server's rule, so it is the one to check against. Fan guard excludes f3;
+  // server's rule, so it is the one to check against. Fan guard excludes f2;
   // AC guard includes it.
   const off = action(acControl, 'fans-off');
   const mayBeUpFans = hosts.some((h) => h.powerGroup && (h.ping || h.ssh || h.pingKnown === false));
   if (off) {
     check((off.fields?.length > 0) === mayBeUpFans,
-      'fans-off carries a confirmation field exactly while an f0-f2 host may be running');
+      'fans-off carries a confirmation field exactly while an f0/f1/f3 host may be running');
   }
   const acOff = action(acControl, 'ac-off');
   const mayBeUpAC = hosts.some((h) => h.fHost && (h.ping || h.ssh || h.pingKnown === false));
@@ -333,8 +333,8 @@ const commands = {
   'all-on': () => run('all-on', undefined, 'power'),
   'all-off': () => run('all-off', undefined, 'power'),
   'all-cycle': () => run('all-cycle', undefined, 'power'),
-  'f3-on': () => run('f3-on', undefined, 'power'),
-  'f3-off': () => run('f3-off', undefined, 'power'),
+  'f2-on': () => run('f2-on', undefined, 'power'),
+  'f2-off': () => run('f2-off', undefined, 'power'),
   'monitoring-mute': () => run('monitoring-mute', undefined, 'gogios/monitoring'),
   'monitoring-unmute': () => run('monitoring-unmute', undefined, 'gogios/monitoring'),
   'fans-on': () => run('fans-on', undefined, 'ac-control/fans'),

@@ -107,7 +107,7 @@ func coldSnapshot() contract.State {
 	return WithSnapshot(contract.State{}, Snapshot{
 		Hosts: []power.HostStatus{
 			fState("f0", false, true), fState("f1", false, true),
-			fState("f2", false, true), fState("f3", false, true),
+			fState("f3", false, true), fState("f2", false, true),
 		},
 		Fans: power.FansState{On: true},
 	})
@@ -213,7 +213,7 @@ func TestFansOffRefusedWhenTheRackCouldNotBeProbed(t *testing.T) {
 	unprobed := WithSnapshot(contract.State{}, Snapshot{
 		Hosts: []power.HostStatus{
 			fState("f0", false, false), fState("f1", false, false),
-			fState("f2", false, false), fState("f3", false, false),
+			fState("f3", false, false), fState("f2", false, false),
 		},
 		Fans: power.FansState{On: true},
 	})
@@ -372,8 +372,8 @@ func TestSetFansRespectsTheRequestContext(t *testing.T) {
 	}
 }
 
-// TestACOffRefusedWhileAF3Answers pins that the AC guard includes f3: shelly2
-// powers every f-host, unlike the fan plug which excludes f3.
+// TestACOffRefusedWhileAF3Answers pins that the AC guard includes f2: shelly2
+// powers every f-host, unlike the fan plug which excludes f2.
 func TestACOffRefusedWhileAF3Answers(t *testing.T) {
 	plug := newFakePlug(t)
 	sf := testSurface(t, plug, func(context.Context) power.RackActivity {
@@ -382,12 +382,12 @@ func TestACOffRefusedWhileAF3Answers(t *testing.T) {
 	})
 
 	hot := WithSnapshot(contract.State{}, Snapshot{
-		Hosts: []power.HostStatus{fState("f3", true, true)},
+		Hosts: []power.HostStatus{fState("f2", true, true)},
 		AC:    power.ACState{On: true},
 	})
 	_, status, err := sf.handleACOff(context.Background(), hot, contract.Request{})
 	if err == nil {
-		t.Fatal("ac-off succeeded while f3 answered")
+		t.Fatal("ac-off succeeded while f2 answered")
 	}
 	if status != http.StatusConflict {
 		t.Errorf("status = %d, want %d", status, http.StatusConflict)

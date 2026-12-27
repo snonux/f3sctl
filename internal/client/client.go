@@ -169,7 +169,7 @@ func (e Entity) Action(name string) (Action, bool) {
 }
 
 // ActionForVerb returns the offered action whose declared CLIVerb equals
-// verb -- the CLI words a command was typed with, e.g. "power f3 on".
+// verb -- the CLI words a command was typed with, e.g. "power f2 on".
 //
 // Primary path: matches against Action.CLIVerb, the server's single source
 // for the verb-to-action-name mapping (route.CLIVerb in

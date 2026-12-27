@@ -34,7 +34,7 @@ const acSettleWait = 30 * time.Second
 // acOffDwell with the f-host mains AC cut.
 const stepACOffDwell = "waiting with f-host mains AC off"
 
-// CycleAll power-cycles every f-host, f3 included, through mains AC:
+// CycleAll power-cycles every f-host, f2 included, through mains AC:
 //
 //  1. power all off -- the full graceful OffAll sequence (NFS and zusb
 //     pre-flight, Gogios mute, CARP quiesce, storage master last, confirmed

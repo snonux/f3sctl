@@ -78,7 +78,7 @@ type plug struct {
 // The f-hosts switch this plug on at boot precisely so the fans run whenever
 // any host does, so switching it off under a running rack is a thermal risk
 // rather than a preference. Its guard counts the fan-cooled power group
-// (f0/f1/f2) only: the plug does not cool f3.
+// (f0/f1/f3) only: the plug does not cool f2.
 var fansPlug = plug{
 	noun:    "fans",
 	label:   "rack fans",

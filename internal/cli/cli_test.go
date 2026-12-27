@@ -589,9 +589,9 @@ func TestParseGlobalFlagsConsumesForce(t *testing.T) {
 
 // powerConfig is testConfig with what the wake path needs to run to completion.
 //
-// Two f-hosts, because f0 and f3 are what tell the three wake spellings apart:
-// `power on` takes the power group (f0, no f3), `power all on` every f-host,
-// `power f3 on` just the one named. MACs so Engine.Wake has a packet to build,
+// Two f-hosts, because f0 and f2 are what tell the three wake spellings apart:
+// `power on` takes the power group (f0, no f2), `power all on` every f-host,
+// `power f2 on` just the one named. MACs so Engine.Wake has a packet to build,
 // and a loopback broadcast address so the packet goes to 127.0.0.1:9 instead of
 // out of the machine -- UDP to a discard port nobody listens on, needing no
 // privileges and reaching no host.
@@ -605,7 +605,7 @@ func powerConfig(t *testing.T, s *powertest.FakeShelly) config.Config {
 	cfg.Inventory.Broadcast = "127.0.0.1"
 	cfg.Inventory.Hosts = []inventory.Host{
 		{Name: "f0", Role: inventory.RoleF, IP: fHostIP, MAC: "00:11:22:33:44:50", SSHPort: 22, SSHUser: "f3sctl"},
-		{Name: "f3", Role: inventory.RoleF, IP: fHostIP, MAC: "00:11:22:33:44:53", SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
+		{Name: "f2", Role: inventory.RoleF, IP: fHostIP, MAC: "00:11:22:33:44:53", SSHPort: 22, SSHUser: "f3sctl", Standalone: true},
 	}
 	return cfg
 }
@@ -621,9 +621,9 @@ func withReadableIdentity(t *testing.T, cfg config.Config) config.Config {
 
 // TestPowerRejectsMalformedSpellings is the regression test for the bug where
 // `power` dispatched on its first word alone and dropped whatever followed:
-// `power on f3` ran the CLUSTER-WIDE wake and discarded "f3", and
-// `power off f2` powered the whole cluster off. The documented per-host
-// spelling is `power f3 on`, so writing the words the other way round is an
+// `power on f2` ran the CLUSTER-WIDE wake and discarded "f2", and
+// `power off f3` powered the whole cluster off. The documented per-host
+// spelling is `power f2 on`, so writing the words the other way round is an
 // ordinary slip -- and it was answered by doing something far larger than
 // asked, silently.
 //
@@ -646,8 +646,8 @@ func TestPowerRejectsMalformedSpellings(t *testing.T) {
 	// the "unknown power command" this test asserts on. See TestIsShutdown
 	// AgreesWithPowerActionFor below for the direct unit-level check.
 	for _, args := range [][]string{
-		{"on", "f3"},
-		{"off", "f2"},
+		{"on", "f2"},
+		{"off", "f3"},
 		{"on", "all"},
 		{"off", "all"},
 		{"status", "f0"},
@@ -707,14 +707,14 @@ func TestIsShutdownAgreesWithPowerActionFor(t *testing.T) {
 		{"power", "all", "off"},
 		{"power", "all", "on"},
 		{"power", "all", "cycle"},
-		{"power", "f3", "cycle"},
-		{"power", "f3", "off"},
-		{"power", "f3", "on"},
+		{"power", "f2", "cycle"},
+		{"power", "f2", "off"},
+		{"power", "f2", "on"},
 		{"power", "on", "off"},     // the misclassified spelling
 		{"power", "status", "off"}, // the other misclassified spelling
 		{"power", "off", "on"},
-		{"power", "on", "f3"},
-		{"power", "off", "f2"},
+		{"power", "on", "f2"},
+		{"power", "off", "f3"},
 		{"monitoring", "mute"},
 		{},
 	} {
@@ -747,7 +747,7 @@ func TestIsShutdownAgreesWithPowerActionFor(t *testing.T) {
 }
 
 // TestPowerOnWakesThePowerGroupOnly pins the bare cluster wake: fans first,
-// then a magic packet to every host of the power group -- which excludes f3.
+// then a magic packet to every host of the power group -- which excludes f2.
 func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
 	cfg := withReadableIdentity(t, powerConfig(t, shelly))
@@ -762,13 +762,13 @@ func TestPowerOnWakesThePowerGroupOnly(t *testing.T) {
 	if !strings.Contains(out, "magic packet to f0") {
 		t.Errorf("output = %q, want f0 woken", out)
 	}
-	if strings.Contains(out, "magic packet to f3") {
-		t.Errorf("output = %q, want f3 left alone: it is not in the power group", out)
+	if strings.Contains(out, "magic packet to f2") {
+		t.Errorf("output = %q, want f2 left alone: it is not in the power group", out)
 	}
 }
 
 // TestPowerAllOnWakesEveryFHost pins that the two-word group spelling still
-// resolves to the whole-rack wake, f3 included -- the case `power on f3` used
+// resolves to the whole-rack wake, f2 included -- the case `power on f2` used
 // to be silently confused with.
 func TestPowerAllOnWakesEveryFHost(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
@@ -781,7 +781,7 @@ func TestPowerAllOnWakesEveryFHost(t *testing.T) {
 	if got := shelly.SetCalls(); len(got) != 1 || !got[0] {
 		t.Fatalf("Switch.Set calls = %v, want exactly one with on=true: fans go on first", got)
 	}
-	for _, host := range []string{"f0", "f3"} {
+	for _, host := range []string{"f0", "f2"} {
 		if !strings.Contains(out, "magic packet to "+host) {
 			t.Errorf("output = %q, want %s woken too", out, host)
 		}
@@ -794,12 +794,12 @@ func TestPowerHostOnWakesThatHostAlone(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
 	cfg := powerConfig(t, shelly)
 
-	out, _, err := runCLI(t, cfg, hostsUp(), "power", "f3", "on")
+	out, _, err := runCLI(t, cfg, hostsUp(), "power", "f2", "on")
 	if err != nil {
-		t.Fatalf("power f3 on: %v", err)
+		t.Fatalf("power f2 on: %v", err)
 	}
-	if !strings.Contains(out, "magic packet to f3") {
-		t.Errorf("output = %q, want f3 woken", out)
+	if !strings.Contains(out, "magic packet to f2") {
+		t.Errorf("output = %q, want f2 woken", out)
 	}
 	if strings.Contains(out, "magic packet to f0") {
 		t.Errorf("output = %q, want only the named host woken", out)
@@ -861,7 +861,7 @@ func TestPowerActionForCoversEveryAcceptedSpelling(t *testing.T) {
 	for _, args := range [][]string{
 		{"status"}, {"on"}, {"off"},
 		{"all", "on"}, {"all", "off"},
-		{"f0", "on"}, {"f0", "off"}, {"f3", "on"}, {"f3", "off"},
+		{"f0", "on"}, {"f0", "off"}, {"f2", "on"}, {"f2", "off"},
 	} {
 		act, err := powerActionFor(args)
 		if err != nil {
@@ -874,7 +874,7 @@ func TestPowerActionForCoversEveryAcceptedSpelling(t *testing.T) {
 
 	for _, args := range [][]string{
 		{}, {"onn"}, {"on", "off"}, {"all"}, {"f0"}, {"status", "f0"},
-		{"on", "f3"}, {"off", "f2"}, {"all", "on", "off"},
+		{"on", "f2"}, {"off", "f3"}, {"all", "on", "off"},
 		// A verb where a host name belongs.
 		{"off", "on"}, {"status", "on"},
 	} {
@@ -993,8 +993,8 @@ func TestPowerActionForBindsTheRightMethod(t *testing.T) {
 		{[]string{"vms", "on"}, "StartVMs", ""},
 		{[]string{"f0", "on"}, "OnHost", "f0"},
 		{[]string{"f0", "off"}, "OffHost", "f0"},
-		{[]string{"f3", "on"}, "OnHost", "f3"},
-		{[]string{"f3", "off"}, "OffHost", "f3"},
+		{[]string{"f2", "on"}, "OnHost", "f2"},
+		{[]string{"f2", "off"}, "OffHost", "f2"},
 	}
 
 	for _, tt := range tests {

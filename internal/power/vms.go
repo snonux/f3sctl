@@ -12,21 +12,23 @@ import (
 	"git.buetow.org/f3sctl/internal/inventory"
 )
 
-// This file is the k3s-guest half of a wake. The k3s hosts f0/f1/f2 no longer
-// autostart their bhyve guest (r0/r1/r2): their rc.conf has an empty vm_list,
+// This file is the k3s-guest half of a wake. The k3s hosts f0/f1 no longer
+// autostart their bhyve guest (r0/r1): their rc.conf has an empty vm_list,
 // so f3sctl decides whether the guests start. Three spellings make that
 // choice:
 //
 //   - `power on`, `power all on`, `power fN on` (and the cycle's wake): wake
 //     the host, then start its guest once its sshd answers -- the cluster
 //     comes back exactly as it did when vm-bhyve autostarted it;
-//   - `power hosts on`: wake f0/f1/f2 and wait for them, start nothing, leave
+//   - `power hosts on`: wake f0/f1/f3 and wait for them, start nothing, leave
 //     Gogios muted -- the cluster up without Kubernetes;
 //   - `power vms on`: start the guests on hosts that are already up, then
 //     wait for r0/r1/r2 and un-mute Gogios -- the second half of the above.
 //
-// f3 is not covered: it is not a k3s host, its own guests keep vm-bhyve's
-// autostart, and nothing here ever sends it vm-start (k3sHostsIn).
+// Two hosts never get vm-start (k3sHostsIn): f2 is not a k3s host any more
+// (removed on 2026-12-25 due to a hardware defect), and
+// f3 autostarts its guest r2 (inventory.Host.GuestAutostart), so r2 also comes
+// up on a `power hosts on`.
 
 // vmStartVerb is the agent verb that starts a host's k3s guest. Idempotent on
 // the agent side (agent.runVMStart), which is what lets the poll below re-send
@@ -47,16 +49,17 @@ const vmPollInterval = 5 * time.Second
 const hostRewakeInterval = 2 * time.Minute
 
 // k3sHostsIn returns the hosts of a wake whose guest f3sctl starts: the
-// members of the power group (f0/f1/f2), in the order given. f3 and anything
-// else outside the group is dropped, so `power all on` starts no guest on f3.
+// members of the power group that do not autostart it (f0/f1), in the order
+// given. Everything else is dropped, so `power all on` starts no guest on f2
+// or f3.
 func (e *Engine) k3sHostsIn(hosts []inventory.Host) []inventory.Host {
-	group := map[string]bool{}
-	for _, h := range e.cfg.Inventory.PowerGroup() {
-		group[h.Name] = true
+	starts := map[string]bool{}
+	for _, h := range e.cfg.Inventory.GuestStartHosts() {
+		starts[h.Name] = true
 	}
 	var out []inventory.Host
 	for _, h := range hosts {
-		if group[h.Name] {
+		if starts[h.Name] {
 			out = append(out, h)
 		}
 	}
@@ -182,7 +185,7 @@ type guestStarter struct {
 }
 
 // startGuests launches the background guest start for hosts (already filtered
-// to f0/f1/f2). log must be safe for concurrent use; on() passes a
+// to f0/f1). log must be safe for concurrent use; on() passes a
 // serialized writer.
 func (e *Engine) startGuests(ctx context.Context, log io.Writer, hosts []inventory.Host) *guestStarter {
 	gctx, cancel := context.WithCancel(ctx)
@@ -220,13 +223,13 @@ func reportUnstartedGuests(log io.Writer, pending []string) {
 		"`f3sctl power vms on`.\n", strings.Join(pending, ", "))
 }
 
-// OnHostsOnly wakes f0/f1/f2 without starting their k3s guests: the cluster
-// hosts up, Kubernetes down. Fans on, magic packets, then a wait (bounded by
+// OnHostsOnly wakes f0/f1/f3 without starting r0 and r1: the cluster hosts up,
+// Kubernetes down (r2 autostarts on f3, but one node of three has no quorum). Fans on, magic packets, then a wait (bounded by
 // unmute_timeout, re-sending packets to silent hosts) until every host's sshd
 // answers.
 //
 // Gogios is left as it is -- muted, after the shutdown that took the hosts
-// down. Un-muting would page for r0/r1/r2, which are down on purpose. `power
+// down. Un-muting would page for r0/r1, which are down on purpose. `power
 // vms on` starts the guests and un-mutes once they answer.
 func (e *Engine) OnHostsOnly(ctx context.Context, log io.Writer) error {
 	hosts := e.cfg.Inventory.PowerGroup()
@@ -252,7 +255,7 @@ func (e *Engine) OnHostsOnly(ctx context.Context, log io.Writer) error {
 	return nil
 }
 
-// StartVMs starts the k3s guests on f0/f1/f2, which must already be up, then
+// StartVMs starts the k3s guests on f0/f1; f3 must be up too. It then
 // waits for r0/r1/r2 and un-mutes Gogios -- the second half of `power hosts
 // on`.
 //
@@ -266,6 +269,9 @@ func (e *Engine) StartVMs(ctx context.Context, log io.Writer) error {
 			"wake the hosts with `f3sctl power on` instead", strings.Join(silent, ", "))
 	}
 
+	// Every host above has to be up, because every node is waited for below,
+	// but a host that autostarts its guest needs no vm-start.
+	hosts = e.k3sHostsIn(hosts)
 	e.reporter().Step("starting the k3s guests")
 	fmt.Fprintf(log, "Starting the k3s guests on %s...\n", strings.Join(hostNames(hosts), ", "))
 	var failed []string

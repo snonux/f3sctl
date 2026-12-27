@@ -9,14 +9,14 @@ It replaces the `wol-f3s` bash script.
 
 ```sh
 f3sctl power status          # probe f0-f3 and the k3s nodes
-f3sctl power on              # fans on, wake f0/f1/f2, start r0/r1/r2, un-mute Gogios
-f3sctl power hosts on        # wake f0/f1/f2 only: k3s guests off, Gogios muted
+f3sctl power on              # fans on, wake f0/f1/f3, start r0/r1/r2, un-mute Gogios
+f3sctl power hosts on        # wake f0/f1/f3 only: k3s guests off, Gogios muted
 f3sctl power vms on          # then start r0/r1/r2 and un-mute Gogios
 f3sctl power off             # export zusb, mute Gogios, stop guests, power off
-                             # fans off too, but only once f0/f1/f2 are silent
-                             # — f3 is racked separately and isn't cooled by
+                             # fans off too, but only once f0/f1/f3 are silent
+                             # — f2 is out of the rack (see below) and not cooled by
                              # this plug, so it plays no part in the guard
-f3sctl power f1 on|off       # any single host: f0, f1, f2 or f3 (f0-f2: with its guest)
+f3sctl power f1 on|off       # any single host: f0, f1, f2 or f3 (f0/f1: with its guest)
 f3sctl power all cycle       # cold-cycle f0-f3: all off, AC off, AC on, all on
 f3sctl fans status|on|off    # the rack-fan Shelly plug on its own
 f3sctl ac status|on|off      # f-host mains AC (shelly2); independent of power on/off
@@ -52,13 +52,13 @@ Under `--local` such a wake is refused even when the API is configured, with no
 packet sent (drop `--local` to use the API). The Pis are on the lab
 LAN, so `--local` there, and the API's own job, wake as before.
 
-The k3s guests are the exception: f0/f1/f2 no longer autostart r0/r1/r2, and
+The k3s guests are the exception: f0/f1 no longer autostart r0/r1, and
 a wake starts them over SSH with the pinned key (see "What `power on` does").
 So where no such key is readable (a laptop), every wake that starts guests
-(`power on`, `power all on`, `power f0|f1|f2 on`) goes through the API when it
+(`power on`, `power all on`, `power f0|f1 on`) goes through the API when it
 is configured, and `power vms on` always does, like a shutdown. Under
 `--local` without the key such a wake is refused before anything is switched.
-`power hosts on` and `power f3 on` start no guest and stay local as before,
+`power hosts on` and `power f2|f3 on` start no guest and stay local as before,
 which is still the way to wake the rack when the API is unreachable.
 `--remote` forces the API for everything.
 
@@ -147,8 +147,8 @@ irreversible happens:
    as completing one. Any host still answering ICMP or SSH after two minutes is
    reported as a failure, because it is powered on, off the network, and
    Wake-on-LAN will not wake it.
-7. **Fans off** — only once f0/f1/f2 are genuinely down. The plug does not
-   cool f3, so a running f3 does not keep the fans on.
+7. **Fans off** — only once f0/f1/f3 are genuinely down. The plug does not
+   cool f2, so a running f2 does not keep the fans on.
 
 Every shutdown ends with a timing summary — each stage and each host, longest
 called out — so "why did that take so long" is a question the log answers.
@@ -159,12 +159,21 @@ Fans on, one magic packet per host, then the k3s guests are started and a
 wait (`unmute_timeout`) for r0/r1/r2 to answer (ping or SSH) before Gogios is
 un-muted.
 
-The k3s hosts f0/f1/f2 **do not autostart their guest**: their rc.conf has an
-empty `vm_list`, so a host boots with r0/r1/r2 off, whoever powered it on.
+The k3s hosts f0/f1 **do not autostart their guest**: their rc.conf has an
+empty `vm_list`, so a host boots with r0/r1 off, whoever powered it on.
 f3sctl starts the guest itself, with the agent's `vm-start` verb, as soon as
 each host's sshd answers (it retries until the host is up, and does nothing
 when the guest is already running). `power fN on` does the same for one host.
-f3 is not covered: it keeps vm-bhyve's own autostart for its guests.
+f3 is the exception (`"guest_autostart": true`): vm-bhyve starts r2 there at boot
+and f3sctl never sends f3 `vm-start`, because that verb starts the guest called
+`rocky`, which on f3 is an unrelated VM (rocky.lan; to use it, stop r2 on f3 first,
+the two do not fit into memory together). So `power hosts on` leaves r0 and r1 off
+but not r2.
+
+**f2 was removed from the cluster on 2026-12-25 due to a hardware defect.** Its
+guest r2 moved to f3, which took its place. f2 stays in the inventory as a
+`standalone` host, so `power f2 ...` and `power all ...` still reach it, but it
+runs no guest and nothing depends on it.
 
 Because `vm-start` runs over SSH with the key pinned to pi0/pi1, a wake that
 starts guests is done where that key is. On earth, with no key, `power on`
@@ -172,10 +181,10 @@ goes through the API (like a shutdown), and `--local power on` is refused before
 anything is switched. `power hosts on` needs no key.
 
 To bring the cluster's hosts up **without Kubernetes**, `power hosts on`
-switches the fans on, wakes f0/f1/f2 and waits until each answers SSH,
+switches the fans on, wakes f0/f1/f3 and waits until each answers SSH,
 re-sending the packets meanwhile. It starts no guest and leaves Gogios muted,
-since un-muting would page for r0/r1/r2, which are down on purpose. Later,
-`power vms on` starts the three guests (it refuses unless all three hosts
+since un-muting would page for r0/r1, which are down on purpose. Later,
+`power vms on` starts r0 and r1 (it refuses unless all three hosts
 answer SSH), waits for r0/r1/r2 and un-mutes Gogios. A manual reboot of a k3s
 host also leaves its guest off; `power vms on` brings it back.
 
@@ -191,7 +200,7 @@ A local run killed mid-wait leaves the mute in place; clear it with
 A cold restart of every f-host, for when a warm reboot is not enough (a wedged
 NIC, a board that stopped honouring Wake-on-LAN). One job, four steps:
 
-1. **`power all off`** — the whole sequence above, f3 included.
+1. **`power all off`** — the whole sequence above, f2 included.
 2. **Cut f-host AC** (shelly2) — only once every f-host is confirmed dark by
    the same strict probe the `ac off` guard uses. A shutdown that failed, or a
    host still answering, stops the run here with AC untouched.
@@ -253,7 +262,7 @@ thing. On every target:
 - an allowlist of six single-word verbs, none of which takes an argument, so
   there is nothing a key holder can vary;
 - `doas` rules keyed to exact argv for the five verbs that need root
-  (`vm-start` only on the k3s hosts f0/f1/f2).
+  (`vm-start` is sent to f0/f1 only).
 
 On pi0/pi1 the CGI needs **no** privilege escalation at all: Wake-on-LAN is an
 unprivileged UDP broadcast, ICMP comes from the setuid `/sbin/ping`, and the
@@ -306,10 +315,10 @@ Host inventory (IPs, MACs, the broadcast address, the Shelly plug) lives in
 `internal/inventory` and can be overridden by the same file. An
 `inventory.hosts` list replaces the compiled-in one wholesale, and every
 `"role": "f"` host in it must say `"standalone": true` or `false` explicitly:
-the f-host that is not part of the k3s cluster (f3 by default) is standalone,
+the f-host that is not part of the k3s cluster (f2 by default) is standalone,
 which keeps it out of a bare `power on|off` and the fan guard while
 `power all` still includes it. A missing key is an error rather than a
-default, so an older config cannot quietly pull f3 into `power off`. The list
+default, so an older config cannot quietly pull f2 into `power off`. The list
 must also be non-empty, give every host a unique name that is a simple
 lower-case token (`[a-z0-9][a-z0-9_.-]*`, and none of the reserved words
 `all`, `on`, `off`, `status`, `cycle`, `power`, `fans`, `ac`, which are

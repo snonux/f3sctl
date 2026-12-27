@@ -10,7 +10,8 @@ import (
 	"git.buetow.org/f3sctl/internal/inventory"
 )
 
-// On wakes the k3s bhyve hosts f0/f1/f2 and starts their k3s guests.
+// On wakes the k3s bhyve hosts f0/f1/f3 and starts the guests of f0 and f1
+// (r2 autostarts on f3).
 //
 // Order matters: the fans go on before the hosts, not after, so the rack is
 // never under load without cooling. If the plug cannot be switched, nothing is
@@ -139,15 +140,15 @@ func (e *Engine) rewake(log io.Writer, hosts []inventory.Host) {
 	}
 }
 
-// OnAll wakes every f-host, f3 included.
+// OnAll wakes every f-host, f2 included.
 func (e *Engine) OnAll(ctx context.Context, log io.Writer) error {
 	return e.on(ctx, log, e.cfg.Inventory.EveryFHost())
 }
 
 // OnHost wakes a single named host, without touching the fans or the Gogios
-// marker. For a k3s host (f0/f1/f2) it then waits for the host to boot and
+// marker. For f0 and f1 it then waits for the host to boot and
 // starts its k3s guest, since those hosts no longer autostart it (vms.go);
-// f3 keeps vm-bhyve's own autostart, so its wake is the packet alone.
+// for f2 and f3 (which autostarts r2) the wake is the packet alone.
 func (e *Engine) OnHost(ctx context.Context, log io.Writer, name string) error {
 	h, err := e.powerHost(name)
 	if err != nil {

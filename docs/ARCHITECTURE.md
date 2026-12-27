@@ -22,7 +22,7 @@ flowchart LR
         CGI["f3sctl CGI<br/><i>GATEWAY_INTERFACE set</i>"]
         JOB["detached job child<br/><i>f3sctl power all off</i>"]
     end
-    subgraph fhosts["f0 – f3 — FreeBSD"]
+    subgraph fhosts["f0 – f2 — FreeBSD"]
         AGENT["f3sctl agent<br/><i>ForceCommand, 5 verbs</i>"]
     end
 
@@ -181,8 +181,8 @@ sequenceDiagram
 
     par batch, in parallel
         J->>F: poweroff f1
-        J->>F: poweroff f2
         J->>F: poweroff f3
+        J->>F: poweroff f2
     end
     F->>G: SIGTERM guests, bounded wait, then SIGKILL
     Note over G: guests drain their NFS mounts<br/>(k3s-nfs-drain, conf.git)
@@ -230,7 +230,7 @@ flowchart LR
     R --> P0["pi0<br/>flock · job.json · job.log"]
     R --> P1["pi1<br/>flock · job.json · job.log"]
     P0 <-->|"peer check<br/>before starting a job"| P1
-    P0 --> RACK["f0 – f3"]
+    P0 --> RACK["f0 – f2"]
     P1 --> RACK
 ```
 
@@ -314,8 +314,8 @@ long any of it took. A real `all-off`, v0.5.1:
 ```
 Timing (total 3m11s):
   pre-flight checks         4s
-  shutdown f3               7s
-  shutdown f2              47s
+  shutdown f2               7s
+  shutdown f3              47s
   shutdown f1              47s
   shutdown batch           47s
   shutdown f0              48s

@@ -63,7 +63,7 @@ func newOffTestRig(t *testing.T, up ...string) *offTestRig {
 
 // TestOffQuiescesCARPOnBothMembersOnly pins who is asked to stop its
 // failover daemons: the two hosts the inventory names as the pair, and
-// nobody else. f2 and f3 have no CARP configuration, and an SSH round trip to
+// nobody else. f3 and f2 have no CARP configuration, and an SSH round trip to
 // each of them for a verb that would do nothing is pure latency in front of
 // every rack shutdown.
 func TestOffQuiescesCARPOnBothMembersOnly(t *testing.T) {
@@ -115,7 +115,7 @@ func TestOffQuiescesCARPBeforeTheFirstPoweroff(t *testing.T) {
 func TestOffShutsTheBatchDownInParallel(t *testing.T) {
 	rig := newOffTestRig(t, "f0", "f1", "f2", "f3")
 
-	const batchSize = 3 // f1, f2, f3 -- everything but the storage master
+	const batchSize = 3 // f1, f3, f2 -- everything but the storage master
 	entered := make(chan string, batchSize)
 	release := make(chan struct{})
 	rig.power.onPowerOffStart = func(h inventory.Host) {
@@ -182,18 +182,18 @@ func TestOffPowersTheStorageMasterOffLast(t *testing.T) {
 	}
 }
 
-// TestClusterOffShutsF1AndF2TogetherThenF0 pins the same shape for a bare
-// `power off`, which leaves f3 out: f1 and f2 go down together, f0 follows on
+// TestClusterOffShutsF1AndF3TogetherThenF0 pins the same shape for a bare
+// `power off`, which leaves f2 out: f1 and f3 go down together, f0 follows on
 // its own.
 //
 // Worth its own test rather than trusting the four-host case: a batch of two
 // is the smallest one that may still run in parallel, and it is the everyday
 // command. An off-by-one in the "is there more than one host in the batch"
 // guard would quietly serialise exactly this run and nothing else.
-func TestClusterOffShutsF1AndF2TogetherThenF0(t *testing.T) {
+func TestClusterOffShutsF1AndF3TogetherThenF0(t *testing.T) {
 	rig := newOffTestRig(t, "f0", "f1", "f2", "f3")
 
-	const batchSize = 2 // f1 and f2; f3 is not in the cluster power group
+	const batchSize = 2 // f1 and f3; f2 is not in the cluster power group
 	entered := make(chan string, batchSize)
 	release := make(chan struct{})
 	var mu sync.Mutex
@@ -228,7 +228,7 @@ func TestClusterOffShutsF1AndF2TogetherThenF0(t *testing.T) {
 		case <-entered:
 		case <-time.After(5 * time.Second):
 			close(release)
-			t.Fatalf("only %d of %d hosts had started shutting down; f1 and f2 are not parallel",
+			t.Fatalf("only %d of %d hosts had started shutting down; f1 and f3 are not parallel",
 				i, batchSize)
 		}
 	}
@@ -238,12 +238,12 @@ func TestClusterOffShutsF1AndF2TogetherThenF0(t *testing.T) {
 		t.Fatalf("power off: %v", err)
 	}
 	if masterOverlapped {
-		t.Error("f0 was powered off while f1 or f2 was still shutting down")
+		t.Error("f0 was powered off while f1 or f3 was still shutting down")
 	}
 
 	got := rig.power.calls()
 	if len(got) != 3 {
-		t.Fatalf("powered off %v, want exactly f1, f2 and f0 -- f3 is not in the power group", got)
+		t.Fatalf("powered off %v, want exactly f1, f3 and f0 -- f2 is not in the power group", got)
 	}
 	if got[len(got)-1] != defaultStorageMaster {
 		t.Errorf("last poweroff was %s, want the storage master %s",
@@ -340,12 +340,12 @@ func assignStoragePair(t *testing.T, eng *Engine, master, backup string) {
 }
 
 // TestOffFollowsAConfiguredStoragePair is the regression test for the pair
-// being names in code: with the inventory saying f2 is the storage master and
-// f3 its backup, those two -- not f0 and f1 -- are the ones quiesced, and f2
+// being names in code: with the inventory saying f3 is the storage master and
+// f2 its backup, those two -- not f0 and f1 -- are the ones quiesced, and f3
 // is the host powered off last, on its own.
 func TestOffFollowsAConfiguredStoragePair(t *testing.T) {
 	rig := newOffTestRig(t, "f0", "f1", "f2", "f3")
-	assignStoragePair(t, rig.eng, "f2", "f3")
+	assignStoragePair(t, rig.eng, "f3", "f2")
 
 	var mu sync.Mutex
 	inFlight := 0
@@ -353,7 +353,7 @@ func TestOffFollowsAConfiguredStoragePair(t *testing.T) {
 	rig.power.onPowerOffStart = func(h inventory.Host) {
 		mu.Lock()
 		defer mu.Unlock()
-		if h.Name == "f2" && inFlight > 0 {
+		if h.Name == "f3" && inFlight > 0 {
 			masterOverlapped = true
 		}
 		inFlight++
@@ -368,16 +368,16 @@ func TestOffFollowsAConfiguredStoragePair(t *testing.T) {
 		t.Fatalf("power all off: %v", err)
 	}
 
-	want := []string{carpQuiesceVerb + ":f2", carpQuiesceVerb + ":f3"}
+	want := []string{carpQuiesceVerb + ":f2", carpQuiesceVerb + ":f3"} // inventory order
 	if got := rig.power.verbCalls(); !slices.Equal(got, want) {
 		t.Errorf("agent verbs = %v, want exactly %v", got, want)
 	}
 	got := rig.power.calls()
-	if len(got) != 4 || got[len(got)-1] != "f2" {
-		t.Errorf("poweroffs = %v, want all four with the configured master f2 last", got)
+	if len(got) != 4 || got[len(got)-1] != "f3" {
+		t.Errorf("poweroffs = %v, want all four with the configured master f3 last", got)
 	}
 	if masterOverlapped {
-		t.Error("the configured storage master f2 was powered off while another host was still shutting down")
+		t.Error("the configured storage master f3 was powered off while another host was still shutting down")
 	}
 }
 
@@ -395,6 +395,6 @@ func TestClusterOffWithAMasterOnlyPair(t *testing.T) {
 		t.Errorf("agent verbs = %v, want exactly %v", got, want)
 	}
 	if got := rig.power.calls(); len(got) != 3 || got[len(got)-1] != "f1" {
-		t.Errorf("poweroffs = %v, want f0 and f2, then the configured master f1", got)
+		t.Errorf("poweroffs = %v, want f0 and f3, then the configured master f1", got)
 	}
 }
