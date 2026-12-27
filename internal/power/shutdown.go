@@ -249,8 +249,8 @@ func shutdownFailure(failed []string) error {
 	return fmt.Errorf("these hosts did not complete shutdown: %v. %s", failed, fansLeftOn)
 }
 
-// shutdownEach shuts down every host, returning those that accepted and the
-// names of those that did not.
+// shutdownEach returns the hosts that accepted shutdown and the names of
+// those that failed or were skipped to keep NFS available.
 //
 // It runs in two waves, and the split is the whole design. The storage master
 // goes alone, last; everything else goes in one batch beforehand, in parallel
@@ -268,16 +268,9 @@ func shutdownFailure(failed []string) error {
 //     agent's bounded wait expires and SIGKILLs them -- a torn etcd WAL,
 //     traded for a minute of wall clock.
 //
-// So stopping those daemons buys concurrency within the batch, not the right
-// to take the master down with it. PowerOff returns only once a host's guests have
-// actually stopped, which makes "the batch has finished" exactly the
-// condition the master is waiting for.
-//
-// One host failing does not stop the rest: they are independent machines, and
-// abandoning a shutdown half way leaves the rack in a worse state than
-// finishing it and reporting what went wrong. The caller turns a non-empty
-// failed list into an error -- and, importantly, into "leaving the rack fans
-// on".
+// Only a successful PowerOff confirms the host's guests have stopped.
+// Finish the independent batch even on failure, but keep the master serving
+// NFS if any of those guests might still be writing.
 func (e *Engine) shutdownEach(ctx context.Context, log io.Writer, tl *timeline,
 	hosts []inventory.Host) (accepted []inventory.Host, failed []string) {
 
@@ -290,8 +283,15 @@ func (e *Engine) shutdownEach(ctx context.Context, log io.Writer, tl *timeline,
 		accepted, failed = e.shutdownInTurn(ctx, log, tl, batch)
 	}
 
-	// master holds at most one host, and the loop is what keeps "the master is
-	// not in this run" from needing a branch of its own.
+	if len(failed) > 0 && len(master) > 0 {
+		name := master[0].Name
+		detail := fmt.Sprintf("shutdown skipped to keep NFS available. Guests may still be running on %s. "+
+			"Check devd and cron on running CARP members and restart them if stopped.", strings.Join(failed, ", "))
+		fmt.Fprintf(log, "  ! %s: %s\n", name, detail)
+		e.reporter().HostState(name, HostFailed, detail)
+		return accepted, append(failed, name)
+	}
+
 	masterUp, masterDown := e.shutdownInTurn(ctx, log, tl, master)
 	return append(accepted, masterUp...), append(failed, masterDown...)
 }

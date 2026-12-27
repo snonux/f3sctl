@@ -135,6 +135,11 @@ irreversible happens:
    drops the host to single-user *still powered on with no network*, and
    Wake-on-LAN cannot wake a NIC that never powered down. Recovering from that
    needs physical access.
+
+   If a host fails to confirm that its guests stopped, the other hosts in
+   the batch still finish shutdown. The storage master stays up to serve NFS,
+   and the fans stay on. Check `devd` and `cron` on any CARP member left
+   running and restart them if stopped. Both start automatically at boot.
 6. **Confirm they actually went down** — accepting a shutdown is not the same
    as completing one. Any host still answering ICMP or SSH after two minutes is
    reported as a failure, because it is powered on, off the network, and

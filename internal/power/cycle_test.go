@@ -105,6 +105,9 @@ func TestCycleAllOrdersOffACOffACOnThenWake(t *testing.T) {
 	if acOff < 0 || acOn < acOff {
 		t.Fatalf("sequence = %v, want ac:false then ac:true", steps)
 	}
+	if got := rig.power.calls(); len(got) != 4 || got[3] != defaultStorageMaster {
+		t.Errorf("poweroffs = %v, want all four hosts with the storage master last", got)
+	}
 	for _, h := range []string{"f0", "f1", "f2", "f3"} {
 		if i := indexOf(steps, "poweroff:"+h); i < 0 || i > acOff {
 			t.Errorf("poweroff:%s at %d, want it before AC is cut (at %d): %v", h, i, acOff, steps)
@@ -115,6 +118,42 @@ func TestCycleAllOrdersOffACOffACOnThenWake(t *testing.T) {
 	}
 	if !rig.ac.state {
 		t.Error("AC plug left off at the end of a successful cycle")
+	}
+}
+
+func TestCycleAllKeepsNFSWhenGuestStopFails(t *testing.T) {
+	for _, mode := range []string{"parallel", "sequential"} {
+		t.Run(mode, func(t *testing.T) {
+			rig := newCycleRig(t, "f0", "f1", "f2", "f3")
+			if mode == "sequential" {
+				rig.power.agentVerbErr = map[string]error{"f1": errors.New("devd would not stop")}
+			}
+			rig.power.powerOffErr = map[string]error{"f3": errors.New("guests still running")}
+			progress := &recordingReporter{}
+			rig.eng.WithReporter(progress)
+
+			err := rig.eng.CycleAll(context.Background(), &rig.log)
+			if err == nil || !strings.Contains(err.Error(), "f3") || !strings.Contains(err.Error(), "f0") {
+				t.Fatalf("err = %v, want failed f3 and skipped f0", err)
+			}
+			steps := rig.seq.get()
+			for _, step := range []string{"poweroff:f0", "ac:false", "fans:false"} {
+				if indexOf(steps, step) >= 0 {
+					t.Errorf("unsafe %s after guest stop failed on f3: %v", step, steps)
+				}
+			}
+			for _, host := range []string{"f1", "f2"} {
+				if got := progress.hostState(host); !strings.HasPrefix(got, string(HostDone)) {
+					t.Errorf("%s state = %q, want confirmed power-down", host, got)
+				}
+			}
+			state := progress.hostState("f0")
+			for _, want := range []string{"skipped", "NFS", "f3", "devd", "cron"} {
+				if !strings.Contains(state, want) || !strings.Contains(rig.log.String(), want) {
+					t.Fatalf("want %q in f0 state %q and log:\n%s", want, state, rig.log.String())
+				}
+			}
+		})
 	}
 }
 
