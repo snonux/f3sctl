@@ -1,13 +1,9 @@
 # f3sctl architecture
 
-One binary, three modes, one engine. This document is the map; the reasoning
-for any individual decision lives in the doc comment of the code that makes it,
-which is where it can be kept honest.
-
-- Writing a client: [`CLIENT.md`](CLIENT.md) (normative) and
-  [`client-reference.js`](client-reference.js).
-- What `power off` does, step by step: the README's "What `power off` actually
-  does".
+The CLI and Siren API share a power engine. For operating procedures and
+configuration, see the [fleet guide](FLEET.md). The [API guide](CLIENT.md)
+defines the client contract and includes a
+[reference implementation](client-reference.js).
 
 ---
 
@@ -22,15 +18,16 @@ flowchart LR
         CGI["f3sctl CGI<br/><i>GATEWAY_INTERFACE set</i>"]
         JOB["detached job child<br/><i>f3sctl power all off</i>"]
     end
-    subgraph fhosts["f0 – f2 — FreeBSD"]
-        AGENT["f3sctl agent<br/><i>ForceCommand, 5 verbs</i>"]
+    subgraph fhosts["f0 – f3 — FreeBSD"]
+        AGENT["f3sctl agent<br/><i>ForceCommand, verb allowlist</i>"]
     end
 
     CLI -->|"HTTPS + X-API-Key"| RELAYD["relayd on the<br/>OpenBSD frontends"]
     RELAYD --> CGI
-    CGI -->|"spawns, 202 Accepted"| JOB
+    CGI -->|"spawns detached child"| JOB
     JOB -->|"SSH, one bare verb"| AGENT
-    CLI -.->|"local only: WoL, ICMP, Shelly"| SHELLY["Shelly plug<br/>rack fans"]
+    CLI -.->|"local Wake-on-LAN and probes"| fhosts
+    CLI -.->|"local plug control"| SHELLY["Shelly plugs<br/>rack fans and mains AC"]
     JOB --> SHELLY
 
     style CLI fill:#e8f0fe,stroke:#4285f4
@@ -40,26 +37,17 @@ flowchart LR
 
 | Mode | Selected by | Runs on | Does |
 |---|---|---|---|
-| CLI | default | earth, pi0, pi1 | Everything, routing shutdowns through the API |
-| CGI | `GATEWAY_INTERFACE` is set | pi0, pi1 (bozohttpd) | Serves the Siren API; spawns jobs |
-| agent | `f3sctl agent` | f0–f3 | Five allowlisted verbs, nothing else |
+| CLI | default | earth, pi0, pi1 | Selects local execution or API |
+| CGI | `GATEWAY_INTERFACE` is set | pi0, pi1 (bozohttpd) | Serves the Siren API and spawns jobs |
+| agent | `f3sctl agent` | f0–f3 | Accepts only [allowlisted verbs](#5-security-boundary) |
 
-**Shutdowns always go through the API**, from anywhere — only pi0/pi1 hold the
-restricted SSH key, so routing through the API is what makes the same command
-work from a laptop. Waking, status and the fan plug stay local: a magic packet
-is an unprivileged broadcast any host on the lab LAN (10.20.0.0/24) may send,
-which also leaves a way to wake the rack when the API itself is down. It is not
-routed, so the CLI checks the local interfaces first (`cli.routeOffLANWake`):
-with none on the inventory broadcast's subnet (a laptop on the Wi-Fi,
-10.30.0.0/24) the wake goes through the API when its URL and a key are
-configured, and is refused otherwise. Under `--local` it is always refused off
-the lab LAN (no packet is sent), since the API is not an option then. The Pis
-are on 10.20.0.0/24 and wake locally as before, including the API's own job
-child, which runs with `--local`.
+See [where commands run](FLEET.md#where-commands-run) for LAN, SSH and API
+routing. The API's detached job child calls `cli.RunLocal` on a Pi to avoid
+routing the operation back through the API.
 
-The OpenBSD gateways deliberately run **no** f3sctl: they only ever needed to
-set and clear the Gogios mute marker, which a standalone script does behind the
-same forced-command arrangement.
+The OpenBSD gateways run the standalone `f3s-gogios-mute` script from the
+`conf` repo behind a forced command. They only set and clear the Gogios
+mute marker.
 
 ---
 
@@ -115,11 +103,9 @@ flowchart TD
     style MAIN fill:#e8f0fe,stroke:#4285f4
 ```
 
-Two shapes are worth noticing.
-
 **`internal/power` is the single implementation of what "power off" means.**
 Both the CLI and the API drive it, so the two cannot disagree — the API
-literally runs `f3sctl power all off` as a detached child.
+uses a detached child to run the selected power command.
 
 **`internal/presenter` is shared by the local and remote paths** so the status
 table cannot drift between `--local` and `--remote`.
@@ -159,22 +145,26 @@ plug and no packets on the wire.
 
 ## 3. A shutdown, end to end
 
+This example shows `power all off` with the [default fleet](FLEET.md#power-targets)
+and a successful CARP quiesce.
+
 ```mermaid
 sequenceDiagram
     autonumber
     participant U as CLI / watchapp
     participant C as CGI (pi0 or pi1)
+    participant S as Local job state
     participant J as job child
     participant F as f-hosts
     participant G as k3s guests
 
     U->>C: POST /power/all/off
-    C->>C: local flock + ask the peer node
-    C-->>U: 202 Accepted { job id }
+    C->>C: ask the peer node
+    C->>S: take local flock and record running job
     C->>J: spawn detached
+    C-->>U: 202 Accepted { job id }
 
     J->>J: pre-flight — local NFS, zusb, Gogios mute
-    Note over J: everything that can refuse has refused by here
 
     J->>F: carp-quiesce on f0 + f1
     Note over F: devd + cron stopped —<br/>no failover can start NFS mid-shutdown
@@ -184,41 +174,34 @@ sequenceDiagram
         J->>F: poweroff f3
         J->>F: poweroff f2
     end
-    F->>G: SIGTERM guests, bounded wait, then SIGKILL
+    F->>G: SIGTERM guests, bounded wait, SIGKILL if needed
     Note over G: guests drain their NFS mounts<br/>(k3s-nfs-drain, conf.git)
 
-    J->>F: poweroff f0 — storage master last
-    Note over J,F: its NFS export served the<br/>other hosts' guests until now
+    alt all batch hosts confirm guest shutdown
+        J->>F: poweroff f0 — storage master last
+    else any batch host fails to confirm
+        Note over J,F: keep the master serving NFS and leave fans on
+    end
 
     loop until silent or 2 min
         U->>C: GET /job (poll, match id)
         J->>F: ICMP + sshd — 3 consecutive misses of both = down
     end
 
-    J->>J: rack idle? → fans off
-    J-->>C: rc, error, timing summary → job.log
+    opt shutdown successful and fan guard clear
+        J->>J: fans off
+    end
+    J->>S: rc and error in job.json, timing summary in job.log
 ```
 
-Two orderings carry the whole safety argument, and they are independent:
+Stopping CARP failover prevents a host from taking the storage VIP and
+starting NFS in the middle of its own shutdown. Without that protection
+the engine runs the batch sequentially. In either case `PowerOff` must
+confirm the other hosts' guests have stopped before the storage master
+can go down. Those guests may still be writing to its NFS export.
 
-- **CARP is quiesced first.** A host that receives the storage VIP while
-  shutting down runs `carpcontrol.sh`, which starts NFS on a machine seconds
-  from powering off — that is what stranded f1 on 2026-08-08, powered on, off
-  the network and not wakeable by Wake-on-LAN. Stopping `devd` and `cron` on
-  the pair removes the hazard, which is what makes the batch safe to run in
-  parallel. Both daemons come back by themselves at the next boot.
-- **The storage master still goes last**, for a reason that has nothing to do
-  with CARP: the other hosts' k3s guests mount their PVs from the VIP over NFS
-  and are still writing while they stop. `PowerOff` returns only once a host's
-  guests have stopped, which makes "the batch has finished" exactly the
-  condition f0 waits for.
-
-Which hosts are the pair is inventory data, not host names: the f-host with
-`"storage": "master"` goes last, and it and the `"storage": "backup"` host are
-the ones quiesced (f0 and f1 by default; see `inventory.Host.Storage`).
-
-If the quiesce fails on either member, the run falls back to the old
-one-at-a-time order rather than risking the wedge.
+See [shutdown and recovery](FLEET.md#shutdown) for failure handling and
+[inventory](FLEET.md#inventory) for the CARP roles.
 
 ---
 
@@ -230,7 +213,7 @@ flowchart LR
     R --> P0["pi0<br/>flock · job.json · job.log"]
     R --> P1["pi1<br/>flock · job.json · job.log"]
     P0 <-->|"peer check<br/>before starting a job"| P1
-    P0 --> RACK["f0 – f2"]
+    P0 --> RACK["f0 – f3"]
     P1 --> RACK
 ```
 
@@ -259,30 +242,25 @@ once a hung child outlives the staleness ceiling: its job reads as failed, a
 new job may start, and the old child must not overwrite it when it finally
 returns.
 
-The local `f3sctl fans off` and `ac off` stay out of a job's way with the
-same pieces, built from config by `internal/jobcoord` exactly as the API and
-the job child build theirs: they ask the API nodes (`PeerSet.RunningJob`),
-then run the plug write inside `Manager.WhileIdle`, which refuses while
-`job.json` records a running job and holds the flock across the write, so a
-`Start` in that moment is refused rather than cycling the rack under a plug
-being switched. Both fail closed where the API's own check fails open: a
-node that answers without a job (a wrong key's 401) or a `job.json` that
-cannot be read refuses; only an unreachable node counts as idle. `fans on`
-and `ac on` are not gated: they are the recovery path for a job whose process
-died.
+The local CLI shares `internal/jobcoord` with the API and job child.
+For a guarded plug switch it checks `PeerSet.RunningJob`, then holds the
+local lock across the write with `Manager.WhileIdle`. See the
+[plug checks and recovery procedure](FLEET.md#fans-and-ac).
 
 ---
 
 ## 5. Security boundary
 
-The API host reaches the f-hosts with a key that can do exactly one thing:
+The restricted SSH key reaches only the six verbs defined in
+[`agent.verbs`](../internal/agent/agent.go). The `from=` restriction covers
+the Pis' LAN and WireGuard addresses.
 
 ```mermaid
 flowchart LR
     K["restricted key<br/>on pi0/pi1"] -->|"from=pi0,pi1"| SSHD["sshd on f0-f3"]
     SSHD -->|"ForceCommand"| A["f3sctl agent"]
     A -->|"one bare word"| V{"allowlist"}
-    V --> P1["probe"]
+    V --> P1["probe *"]
     V --> Z1["zusb-status"]
     V --> Z2["zusb-unload *"]
     V --> C1["carp-quiesce *"]
@@ -295,9 +273,10 @@ flowchart LR
 `*` needs root, and re-enters the binary through `doas` with an exact-argv
 rule per verb — never a general grant. The account is unprivileged, its
 `authorized_keys` lives in a root-owned path outside its home so it cannot
-re-authorise itself, and `ForceCommand` in `sshd_config` overrides whatever the
-key file says. A request must be exactly one word from the list: no arguments,
-nothing interpolated, nothing reaching a shell.
+re-authorise itself, and `ForceCommand /usr/local/bin/f3sctl agent` in
+`sshd_config` overrides whatever the key file says. Each request must be
+one allowlisted word without arguments. The agent dispatches it directly
+without shell interpolation.
 
 On pi0/pi1 the CGI needs **no** privilege escalation at all — Wake-on-LAN is an
 unprivileged broadcast, ICMP comes from the setuid `ping`, and the SSH calls
