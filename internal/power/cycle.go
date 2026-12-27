@@ -50,9 +50,8 @@ const stepACOffDwell = "waiting with f-host mains AC off"
 // mains under a host that is still running. That is the whole difference
 // between this and running `ac off --force`.
 //
-// Once AC has been cut, though, the run is committed to bringing it back: an
-// AC restore that fails is the one outcome that leaves the rack unwakeable, so
-// it is reported as such and names the command that fixes it.
+// Once AC has been cut, the run is committed to bringing it back. If the
+// restore fails, report what the plug can confirm and how to recover.
 func (e *Engine) CycleAll(ctx context.Context, log io.Writer) error {
 	if err := e.OffAll(ctx, log); err != nil {
 		return fmt.Errorf("power cycle stopped before touching AC: %w", err)
@@ -114,7 +113,7 @@ func (e *Engine) cycleAC(ctx context.Context, log io.Writer) error {
 	fmt.Fprintf(log, "AC is off; waiting %s before restoring it...\n", e.acDwell())
 	dwellErr := sleepCtx(ctx, e.acDwell())
 	if err := e.restoreAC(ctx, log); err != nil {
-		return e.restoreACAfter(err)
+		return e.acRestoreFailure(ctx, nil, err)
 	}
 	if dwellErr != nil {
 		return cycleInterrupted(dwellErr)
@@ -146,7 +145,7 @@ func (e *Engine) cutAC(ctx context.Context, log io.Writer) error {
 		return nil
 	}
 	if rerr := e.restoreAC(ctx, log); rerr != nil {
-		return e.acStateUnknown(ctx, err, rerr)
+		return e.acRestoreFailure(ctx, err, rerr)
 	}
 	return fmt.Errorf("cutting f-host AC failed, AC switched back on and the hosts left "+
 		"powered off: %w. Wake them with `f3sctl power all on`", err)
@@ -193,31 +192,31 @@ func cycleInterrupted(err error) error {
 		"left powered off and Gogios muted; wake them with `f3sctl power all on`: %w", err)
 }
 
-// restoreACAfter is the error for a cycle that cut AC and then could not
-// bring it back: the f-hosts have no mains, so nothing can wake them until
-// someone restores it.
-func (e *Engine) restoreACAfter(err error) error {
-	return fmt.Errorf("f-host AC is still OFF, the hosts cannot be woken: %w. "+
-		"Restore it with `f3sctl ac on`, then `f3sctl power all on`", err)
-}
-
-// acStateUnknown is the error for a cut that failed followed by a restore
-// that failed too. Unlike restoreACAfter, nothing here shows AC is off: both
-// usually fail for one reason -- the plug unreachable, the password wrong --
-// in which case it never switched at all. So the plug is asked once more (on
-// a detached context, like the switches), and the error says what it
-// answered, or that its state is unknown, rather than claiming either.
-func (e *Engine) acStateUnknown(ctx context.Context, cutErr, restoreErr error) error {
-	state := "unknown (it may be OFF, and then the hosts cannot be woken)"
-	if st, err := e.acBackend().Status(context.WithoutCancel(ctx)); err == nil {
+// A restore can switch the relay and then fail on read-back, even after a
+// confirmed cut. Ask the plug once more on a detached context before saying
+// whether the hosts have mains.
+func (e *Engine) acRestoreFailure(ctx context.Context, cutErr, restoreErr error) error {
+	st, err := e.acBackend().Status(context.WithoutCancel(ctx))
+	var state string
+	switch {
+	case err != nil:
+		state = "unknown (it may be OFF, and then the hosts cannot be woken)"
+	case st.On:
 		state = "reported ON"
-		if !st.On {
-			state = "reported OFF, the hosts cannot be woken"
-		}
+	case cutErr == nil:
+		return fmt.Errorf("f-host AC is still OFF, the hosts cannot be woken: %w. "+
+			"Restore it with `f3sctl ac on`, then `f3sctl power all on`", restoreErr)
+	default:
+		state = "reported OFF, the hosts cannot be woken"
 	}
-	return fmt.Errorf("cutting f-host AC failed: %w; switching it back on failed too: %w. "+
-		"f-host AC is %s: check with `f3sctl ac status`, restore it with `f3sctl ac on` "+
-		"if needed, then `f3sctl power all on`", cutErr, restoreErr, state)
+	var cause error
+	if cutErr != nil {
+		cause = fmt.Errorf("cutting f-host AC failed: %w; switching it back on failed too: %w", cutErr, restoreErr)
+	} else {
+		cause = fmt.Errorf("restoring f-host AC failed: %w", restoreErr)
+	}
+	return fmt.Errorf("%w. f-host AC is %s: check with `f3sctl ac status`, restore it with `f3sctl ac on` "+
+		"if needed, then `f3sctl power all on`", cause, state)
 }
 
 // acDwell and acSettle are the cycle's two waits, falling back to their

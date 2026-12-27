@@ -206,22 +206,46 @@ func TestCycleAllRefusesToCutACUnderAHostStillAnswering(t *testing.T) {
 	}
 }
 
-// TestCycleAllReportsAnACRestoreFailureLoudly pins the one unrecoverable
-// outcome: AC cut and not restored. The error must say AC is still off and
-// name the fix, and no magic packet may go out to hosts with no mains.
+// The relay may have switched before the restore's read-back failed.
+// Report only what the plug can confirm and never proceed to the wake.
 func TestCycleAllReportsAnACRestoreFailureLoudly(t *testing.T) {
-	rig := newCycleRig(t, "f0", "f1", "f2", "f3")
-	rig.ac.setErr = map[bool]error{true: errors.New("plug unreachable")}
-
-	err := rig.eng.CycleAll(context.Background(), &rig.log)
-	if err == nil || !strings.Contains(err.Error(), "AC is still OFF") ||
-		!strings.Contains(err.Error(), "f3sctl ac on") {
-		t.Fatalf("err = %v, want a loud AC-still-off error naming `f3sctl ac on`", err)
+	cases := []struct {
+		name      string
+		switched  bool
+		statusErr error
+		want      string
+	}{
+		{"restore refused", false, nil, "AC is still OFF"},
+		{"read-back failed", true, nil, "AC is reported ON"},
+		{"status unavailable", true, errors.New("no route to host"), "AC is unknown"},
 	}
-	for _, s := range rig.seq.get() {
-		if strings.HasPrefix(s, "wake:") {
-			t.Errorf("woke a host with AC off: %v", rig.seq.get())
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newCycleRig(t, "f0", "f1", "f2", "f3")
+			restoreErr := errors.New(tc.name)
+			if tc.switched {
+				rig.ac.switchErr = map[bool]error{true: restoreErr}
+			} else {
+				rig.ac.setErr = map[bool]error{true: restoreErr}
+			}
+			rig.ac.statusErr = tc.statusErr
+
+			err := rig.eng.CycleAll(t.Context(), &rig.log)
+			if !errors.Is(err, restoreErr) {
+				t.Fatalf("err = %v, want wrapped restore error", err)
+			}
+			if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "f3sctl ac on") {
+				t.Errorf("err = %v, want %q and `f3sctl ac on`", err, tc.want)
+			}
+			if tc.switched && strings.Contains(err.Error(), "still OFF") {
+				t.Errorf("err = %v, claims AC is still off after the relay switched on", err)
+			}
+			for _, s := range rig.seq.get() {
+				if strings.HasPrefix(s, "wake:") {
+					t.Errorf("woke a host after a failed restore: %v", rig.seq.get())
+				}
+			}
+		})
 	}
 }
 
