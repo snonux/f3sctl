@@ -76,7 +76,7 @@ type ShellyClient struct {
 
 // shellyStatus is the subset of Switch.GetStatus the fan policy reads.
 type shellyStatus struct {
-	Output bool `json:"output"`
+	Output *bool `json:"output"` // Only an explicit false confirms the relay is off.
 }
 
 // Status reads the plug's current switch state.
@@ -89,7 +89,10 @@ func (c *ShellyClient) Status(ctx context.Context) (bool, error) {
 	if err := json.Unmarshal(body, &st); err != nil {
 		return false, fmt.Errorf("parsing Shelly status: %w", err)
 	}
-	return st.Output, nil
+	if st.Output == nil {
+		return false, fmt.Errorf("parsing Shelly status: missing or null output")
+	}
+	return *st.Output, nil
 }
 
 // Set sends the Switch.Set RPC for switch id=0. It returns as soon as the
