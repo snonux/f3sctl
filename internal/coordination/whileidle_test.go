@@ -43,7 +43,9 @@ func TestAPIWhileIdleBlocksFirstStart(t *testing.T) {
 	cgi.spawnFunc = func(string, []string) error { spawned++; return nil }
 
 	// Keep the fake switch in progress until another request tries Start.
+	switchCalls := 0
 	err := api.WhileIdleForAPI(func() error {
+		switchCalls++
 		done := make(chan error, 1)
 		go func() {
 			_, err := cgi.Start("off", nil)
@@ -56,6 +58,9 @@ func TestAPIWhileIdleBlocksFirstStart(t *testing.T) {
 	})
 	if err != nil || spawned != 0 || api.Read() != nil {
 		t.Fatalf("switch = %v, spawned = %d, job = %+v, want success with no job", err, spawned, api.Read())
+	}
+	if switchCalls != 1 {
+		t.Fatalf("switch ran %d times, want once", switchCalls)
 	}
 	if _, err := cgi.Start("off", nil); err != nil || spawned != 1 {
 		t.Fatalf("Start after switch = %v, spawned = %d, want success and one spawn", err, spawned)
