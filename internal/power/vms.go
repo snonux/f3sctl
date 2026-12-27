@@ -20,9 +20,9 @@ import (
 //   - `power on`, `power all on`, `power fN on` (and the cycle's wake): wake
 //     the host, then start its guest once its sshd answers -- the cluster
 //     comes back exactly as it did when vm-bhyve autostarted it;
-//   - `power hosts on`: wake f0/f1/f3 and wait for them, start nothing, leave
-//     Gogios muted -- the cluster up without Kubernetes;
-//   - `power vms on`: start the guests on hosts that are already up, then
+//   - `power hosts on`: wake f0/f1/f3 and wait for SSH, skipping explicit
+//     guest starts and leaving Gogios unchanged;
+//   - `power vms on`: start r0/r1 on hosts that are already up, then
 //     wait for r0/r1/r2 and un-mute Gogios -- the second half of the above.
 //
 // Two hosts never get vm-start (k3sHostsIn): f2 is not a k3s host any more
@@ -223,14 +223,9 @@ func reportUnstartedGuests(log io.Writer, pending []string) {
 		"`f3sctl power vms on`.\n", strings.Join(pending, ", "))
 }
 
-// OnHostsOnly wakes f0/f1/f3 without starting r0 and r1: the cluster hosts up,
-// Kubernetes down (r2 autostarts on f3, but one node of three has no quorum). Fans on, magic packets, then a wait (bounded by
-// unmute_timeout, re-sending packets to silent hosts) until every host's sshd
-// answers.
-//
-// Gogios is left as it is -- muted, after the shutdown that took the hosts
-// down. Un-muting would page for r0/r1, which are down on purpose. `power
-// vms on` starts the guests and un-mutes once they answer.
+// OnHostsOnly wakes the power group and waits for SSH without sending
+// vm-start or changing Gogios. Guests may already be running, and by
+// default f3 autostarts r2 at boot.
 func (e *Engine) OnHostsOnly(ctx context.Context, log io.Writer) error {
 	hosts := e.cfg.Inventory.PowerGroup()
 	if err := e.wakeHosts(ctx, log, hosts); err != nil {
@@ -238,7 +233,8 @@ func (e *Engine) OnHostsOnly(ctx context.Context, log io.Writer) error {
 	}
 
 	e.reporter().Step("waiting for the hosts to answer SSH")
-	fmt.Fprintln(log, "Waiting for the hosts to answer SSH; the k3s guests stay off...")
+	fmt.Fprintln(log, "Skipping explicit guest starts. Gogios monitoring unchanged.")
+	fmt.Fprintln(log, "Waiting for the hosts to answer SSH...")
 	wctx, cancel := context.WithTimeout(ctx, e.cfg.UnmuteTimeout.D())
 	defer cancel()
 	rewake := func(silent []inventory.Host) { e.rewake(log, silent) }
@@ -250,8 +246,7 @@ func (e *Engine) OnHostsOnly(ctx context.Context, log io.Writer) error {
 			strings.Join(pending, ", "), e.cfg.UnmuteTimeout.D())
 	}
 
-	fmt.Fprintln(log, "All hosts answer. The k3s guests are off and Gogios stays muted; "+
-		"start them with `f3sctl power vms on`.")
+	fmt.Fprintln(log, "All hosts answer SSH. Run `f3sctl power vms on` to finish the cluster wake.")
 	return nil
 }
 

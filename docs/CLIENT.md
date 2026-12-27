@@ -205,19 +205,19 @@ A client should not assume one implies the other. With f0/f1/f3 up and only f2
 down, `power-on` is absent (the cluster is already up) while `all-on` is
 offered. Render whichever the server gives you.
 
-#### Hosts without their k3s guests
+#### Waking hosts and starting guests separately
 
-The k3s hosts f0/f1/f3 do not autostart r0/r1/r2; every wake of them
-(`power-on`, `all-on`, `f0-on` …) starts the guests itself. Two more actions
-on the power folder take that apart:
+In the default inventory, f3 autostarts r2 at boot. f0 and f1 need explicit
+starts for r0 and r1. The power folder offers two steps for a split wake.
 
-- `hosts-on` (`POST /power/hosts/on`, CLI `power hosts on`) wakes f0/f1/f3 and
-  waits until each answers SSH. It starts no guest and leaves Gogios muted:
-  the cluster's hosts up, Kubernetes down. Offered whenever `power-on` is.
-- `vms-on` (`POST /power/vms/on`, CLI `power vms on`) starts the guests,
+- `hosts-on` (`POST /power/hosts/on`, CLI `power hosts on`) turns on the fans,
+  wakes f0/f1/f3 and waits until each answers SSH. It skips explicit guest
+  starts and leaves Gogios monitoring unchanged. Running guests stay up and
+  autostart still applies. Offered whenever `power-on` is.
+- `vms-on` (`POST /power/vms/on`, CLI `power vms on`) starts r0 and r1,
   waits for r0/r1/r2 and un-mutes Gogios. Offered only while every
-  power-group host answers SSH and a k3s node is down, which is the state
-  `hosts-on` leaves behind (or a k3s host rebooted by hand).
+  power-group host answers SSH and a k3s node is down. Its title lists only
+  the hosts that need explicit guest starts.
 
 Both return a job like every other power action.
 

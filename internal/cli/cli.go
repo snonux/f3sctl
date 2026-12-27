@@ -24,20 +24,22 @@ const usage = `f3sctl - control the f3s homelab
 
 Usage:
   f3sctl power status          Probe f0-f3 and the k3s nodes
-  f3sctl power on              Fans on, wake f0/f1/f3, start r0/r1/r2, un-mute Gogios
+  f3sctl power on              Fans on, wake f0/f1/f3, start r0/r1, wait for
+                               r0/r1/r2, un-mute Gogios
   f3sctl power off             Export zusb, mute Gogios, stop guests, power off f0/f1/f3
                                (goes through the API: only pi0/pi1 may shut hosts down;
                                the fans go off too, once f0/f1/f3 are silent -- f2
                                running does not keep them on, the plug does not cool it;
                                f2 left the cluster on 2026-12-25, hardware defect)
-  f3sctl power all on          Fans on, wake f0/f1/f2/f3, start r0/r1/r2, un-mute Gogios
+  f3sctl power all on          As "power on", but wake f2 too
   f3sctl power all off         As "power off", but f2 too: the whole rack dark, then
                                fans off once nothing answers
   f3sctl power all cycle       Cold-cycle f0-f3: "power all off", cut f-host AC once
                                every f-host is dark, restore it, then "power all on"
                                (goes through the API, like every shutdown)
-  f3sctl power hosts on        Fans on, wake f0/f1/f3, wait for them; the k3s guests
-                               r0/r1 stay off (r2 starts with f3), Gogios muted
+  f3sctl power hosts on        Fans on, wake f0/f1/f3, wait for SSH,
+                               skip explicit guest starts (r2 autostarts on f3),
+                               leave Gogios unchanged
   f3sctl power vms on          Start the k3s guests on f0/f1 (f3 up too), wait
                                for r0/r1/r2, un-mute Gogios (goes through the API)
   f3sctl power f0|f1|f2|f3 on  Wake one host only (f0/f1: and start its k3s guest)
@@ -311,8 +313,8 @@ type powerSpelling struct {
 }
 
 // targetHosts and targetVMs are the group words of `power hosts on` (wake
-// f0/f1/f3, leave r0/r1 off) and `power vms on` (start those
-// guests). Both are reserved host names (inventory.reservedHostNames).
+// f0/f1/f3, skip vm-start) and `power vms on` (start r0/r1). Both are
+// reserved host names (inventory.reservedHostNames).
 const (
 	targetHosts = "hosts"
 	targetVMs   = "vms"

@@ -140,10 +140,7 @@ func TestOnNamesTheHostWhoseGuestNeverStarted(t *testing.T) {
 	}
 }
 
-// TestOnHostsOnlyStartsNoGuestAndKeepsTheMute: the cluster-up-without-k3s
-// wake waits for the hosts' sshd and stops there -- no vm-start, and no
-// Gogios call at all, since r0/r1/r2 are down on purpose.
-func TestOnHostsOnlyStartsNoGuestAndKeepsTheMute(t *testing.T) {
+func TestOnHostsOnlySkipsGuestStartsAndLeavesMonitoringUnchanged(t *testing.T) {
 	eng, pw := vmTestEngine(t, "f0", "f1", "f3")
 	mon := &fakeMonitor{}
 	eng.monitor = mon
@@ -161,8 +158,18 @@ func TestOnHostsOnlyStartsNoGuestAndKeepsTheMute(t *testing.T) {
 	if got := pw.wakeCalls(); strings.Join(got, ",") != "f0,f1,f3" {
 		t.Errorf("Wake calls = %v, want f0,f1,f3", got)
 	}
-	if !strings.Contains(log.String(), "f3sctl power vms on") {
-		t.Errorf("log does not say how to start the guests:\n%s", log.String())
+	for _, want := range []string{
+		"Skipping explicit guest starts", "Gogios monitoring unchanged",
+		"Waiting for the hosts to answer SSH", "All hosts answer SSH", "f3sctl power vms on",
+	} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("log missing %q:\n%s", want, log.String())
+		}
+	}
+	for _, claim := range []string{"guests stay off", "guests are off", "stays muted"} {
+		if strings.Contains(log.String(), claim) {
+			t.Errorf("log claims an unverified state %q:\n%s", claim, log.String())
+		}
 	}
 }
 

@@ -165,12 +165,16 @@ func (sf *Surface) acResourceRoutes() []contract.Route {
 }
 
 // clusterRoutes is the cluster-wide power pair, f0/f1/f3 only, f2 excluded,
-// plus the two halves of power-on taken apart: hosts-on wakes the hosts and
-// leaves their k3s guests off, vms-on starts the guests later.
+// plus the two halves of power-on taken apart: hosts-on waits for host SSH
+// and vms-on starts guests that do not autostart.
 // The every-f-host pair lives in allHostsRoutes, and per-host actions in
 // hostRoutes, generated from the inventory. Like both of those, every route
 // here is a power operation, so jobRoutes sets its Handle and Response.
 func (sf *Surface) clusterRoutes() []contract.Route {
+	vmsTitle := "Wait for the k3s nodes and un-mute Gogios"
+	if hosts := sf.Inv.GuestStartHosts(); len(hosts) > 0 {
+		vmsTitle = "Start the k3s guests on " + hostList(hosts)
+	}
 	return sf.jobRoutes([]contract.Route{
 		{
 			Name: "power-on", Title: "Power on " + hostList(sf.Inv.PowerGroup()),
@@ -197,7 +201,7 @@ func (sf *Surface) clusterRoutes() []contract.Route {
 			},
 		},
 		{
-			Name: "hosts-on", Title: "Power on " + hostList(sf.Inv.PowerGroup()) + " without their k3s guests",
+			Name: "hosts-on", Title: "Wake " + hostList(sf.Inv.PowerGroup()) + " (skip explicit guest starts, leave Gogios unchanged)",
 			Method: http.MethodPost, Path: "/power/hosts/on", Action: true,
 			CLIVerb: "power hosts on",
 			// The same rule as power-on, which it is minus the guest start
@@ -208,12 +212,12 @@ func (sf *Surface) clusterRoutes() []contract.Route {
 			},
 		},
 		{
-			Name: "vms-on", Title: "Start the k3s guests on " + hostList(sf.Inv.PowerGroup()),
+			Name: "vms-on", Title: vmsTitle,
 			Method: http.MethodPost, Path: "/power/vms/on", Action: true,
 			CLIVerb: "power vms on",
 			// Offered once every host answers SSH -- the guest start runs
 			// over SSH and power.Engine.StartVMs refuses otherwise -- while
-			// a k3s node is still down: the state `power hosts on` leaves.
+			// a k3s node is still down.
 			Available: func(s contract.State) bool {
 				_, sshUp, total := sf.clusterHostsUp(s)
 				return !JobRunning(s) && total > 0 && sshUp == total && sf.k3sNodesDown(s) > 0

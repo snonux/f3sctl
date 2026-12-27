@@ -9,9 +9,10 @@ It replaces the `wol-f3s` bash script.
 
 ```sh
 f3sctl power status          # probe f0-f3 and the k3s nodes
-f3sctl power on              # fans on, wake f0/f1/f3, start r0/r1/r2, un-mute Gogios
-f3sctl power hosts on        # wake f0/f1/f3 only: k3s guests off, Gogios muted
-f3sctl power vms on          # then start r0/r1/r2 and un-mute Gogios
+f3sctl power on              # fans on, wake f0/f1/f3, start r0/r1, un-mute Gogios
+f3sctl power hosts on        # wake f0/f1/f3, skip explicit guest starts, leave Gogios unchanged
+                             # r2 autostarts on f3 at boot
+f3sctl power vms on          # start r0/r1, wait for r0/r1/r2 and un-mute Gogios
 f3sctl power off             # export zusb, mute Gogios, stop guests, power off
                              # fans off too, but only once f0/f1/f3 are silent
                              # — f2 is out of the rack (see below) and not cooled by
@@ -58,8 +59,8 @@ So where no such key is readable (a laptop), every wake that starts guests
 (`power on`, `power all on`, `power f0|f1 on`) goes through the API when it
 is configured, and `power vms on` always does, like a shutdown. Under
 `--local` without the key such a wake is refused before anything is switched.
-`power hosts on` and `power f2|f3 on` start no guest and stay local as before,
-which is still the way to wake the rack when the API is unreachable.
+`power hosts on` and `power f2|f3 on` skip the SSH guest start, so they can
+wake hosts from the lab LAN even when the API is unreachable.
 `--remote` forces the API for everything.
 
 Add `--verbose` to trace every API call:
@@ -167,8 +168,7 @@ when the guest is already running). `power fN on` does the same for one host.
 f3 is the exception (`"guest_autostart": true`): vm-bhyve starts r2 there at boot
 and f3sctl never sends f3 `vm-start`, because that verb starts the guest called
 `rocky`, which on f3 is an unrelated VM (rocky.lan; to use it, stop r2 on f3 first,
-the two do not fit into memory together). So `power hosts on` leaves r0 and r1 off
-but not r2.
+the two do not fit into memory together).
 
 **f2 was removed from the cluster on 2026-12-25 due to a hardware defect.** Its
 guest r2 moved to f3, which took its place. f2 stays in the inventory as a
@@ -180,15 +180,17 @@ starts guests is done where that key is. On earth, with no key, `power on`
 goes through the API (like a shutdown), and `--local power on` is refused before
 anything is switched. `power hosts on` needs no key.
 
-To bring the cluster's hosts up **without Kubernetes**, `power hosts on`
-switches the fans on, wakes f0/f1/f3 and waits until each answers SSH,
-re-sending the packets meanwhile. It starts no guest and leaves Gogios muted,
-since un-muting would page for r0/r1, which are down on purpose. Later,
-`power vms on` starts r0 and r1 (it refuses unless all three hosts
-answer SSH), waits for r0/r1/r2 and un-mutes Gogios. A manual reboot of a k3s
-host also leaves its guest off; `power vms on` brings it back.
+To wake the hosts in a separate step, `power hosts on` switches the fans on,
+wakes f0/f1/f3 and waits until each answers SSH, re-sending packets to silent
+hosts. It skips `vm-start` and leaves Gogios monitoring unchanged. Guests
+already running stay up, and r2 autostarts if f3 boots.
 
-While the wake waits and any node is still down, the magic packets are re-sent every two minutes: a NIC can ignore the
+Once all three hosts answer SSH, `power vms on` starts r0 and r1, waits for
+r0/r1/r2 and un-mutes Gogios. It also brings back r0 or r1 after a manual
+reboot of f0 or f1.
+
+While `power on` waits for the k3s nodes, it re-sends magic packets every
+two minutes. A NIC can ignore the
 first one (f1 did on 2026-09-25 and stayed off for seven hours). If the wait
 runs out, Gogios is un-muted **anyway** and the wake fails naming the missing
 nodes, so a host that never came back pages instead of hiding behind the mute.

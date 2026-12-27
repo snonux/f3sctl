@@ -133,7 +133,7 @@ func TestStatusMarksThePowerGroupOnHostEntities(t *testing.T) {
 // nobody.
 func TestGroupActionTitlesNameTheInventorysHosts(t *testing.T) {
 	renamed := inventory.Inventory{Hosts: []inventory.Host{
-		{Name: "g0", Role: inventory.RoleF},
+		{Name: "g0", Role: inventory.RoleF, GuestAutostart: true},
 		{Name: "g1", Role: inventory.RoleF},
 		{Name: "g9", Role: inventory.RoleF, Standalone: true},
 		{Name: "q0", Role: inventory.RoleCluster},
@@ -147,6 +147,8 @@ func TestGroupActionTitlesNameTheInventorysHosts(t *testing.T) {
 		{"default", inventory.Default(), map[string]string{
 			"power-on":  "Power on f0/f1/f3",
 			"power-off": "Power off f0/f1/f3",
+			"hosts-on":  "Wake f0/f1/f3 (skip explicit guest starts, leave Gogios unchanged)",
+			"vms-on":    "Start the k3s guests on f0/f1",
 			"all-on":    "Power on every f-host (f0/f1/f2/f3)",
 			"all-off":   "Power off every f-host (f0/f1/f2/f3)",
 			"all-cycle": "Power-cycle every f-host through mains AC (f0/f1/f2/f3)",
@@ -154,9 +156,14 @@ func TestGroupActionTitlesNameTheInventorysHosts(t *testing.T) {
 		{"renamed", renamed, map[string]string{
 			"power-on":  "Power on g0/g1",
 			"power-off": "Power off g0/g1",
+			"hosts-on":  "Wake g0/g1 (skip explicit guest starts, leave Gogios unchanged)",
+			"vms-on":    "Start the k3s guests on g1",
 			"all-on":    "Power on every f-host (g0/g1/g9)",
 			"all-off":   "Power off every f-host (g0/g1/g9)",
 			"all-cycle": "Power-cycle every f-host through mains AC (g0/g1/g9)",
+		}},
+		{"all autostart", inventory.Inventory{Hosts: renamed.Hosts[:1]}, map[string]string{
+			"vms-on": "Wait for the k3s nodes and un-mute Gogios",
 		}},
 		{"empty", inventory.Inventory{}, map[string]string{
 			"power-on": "Power on none configured",

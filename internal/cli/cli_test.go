@@ -619,6 +619,16 @@ func withReadableIdentity(t *testing.T, cfg config.Config) config.Config {
 	return cfg
 }
 
+func TestPowerHostsOnHelp(t *testing.T) {
+	_, after, _ := strings.Cut(usage, "f3sctl power hosts on")
+	help, _, _ := strings.Cut(after, "f3sctl power vms on")
+	for _, want := range []string{"skip explicit guest starts", "r2 autostarts on f3", "Gogios unchanged"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("power hosts on help missing %q: %s", want, help)
+		}
+	}
+}
+
 // TestPowerRejectsMalformedSpellings is the regression test for the bug where
 // `power` dispatched on its first word alone and dropped whatever followed:
 // `power on f2` ran the CLUSTER-WIDE wake and discarded "f2", and
