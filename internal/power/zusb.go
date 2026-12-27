@@ -35,8 +35,11 @@ func (e *Engine) zusbPreflight(ctx context.Context, log io.Writer, hosts []inven
 			return fmt.Errorf("could not check the zusb pool on %s: %w", h.Name, err)
 		}
 
-		if state != "loaded" {
+		if state == "absent" {
 			continue
+		}
+		if state != "loaded" {
+			return fmt.Errorf("unexpected zusb status on %s: %q", h.Name, state)
 		}
 
 		fmt.Fprintf(log, "  zusb is imported on %s; exporting it before shutdown...\n", h.Name)

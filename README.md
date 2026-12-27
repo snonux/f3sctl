@@ -111,7 +111,9 @@ irreversible happens:
    client and loses writes in flight.
 2. **Export `zusb` where it is imported** — the removable backup pool gets its
    snapshot, clean export and disk spin-down instead of having USB power cut
-   from under it. A no-op on the hosts that do not have it.
+   from under it. Hosts that report `absent` skip the export. If inspection
+   fails, a host returns an unknown status, or export fails, shutdown stops
+   before any host powers off.
 3. **Mute Gogios** — so a deliberate shutdown does not page.
 4. **Stop the CARP failover daemons** — `devd` and `cron` on the storage
    pair (`f0` and `f1` by default; see `"storage"` under Configuration),

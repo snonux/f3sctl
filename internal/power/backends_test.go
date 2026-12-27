@@ -215,13 +215,13 @@ func (f *fakeFans) setCalls() []bool {
 	return append([]bool(nil), f.calls...)
 }
 
-// fakeZusb fakes ZusbChecker. Every host reports "unloaded" unless named in
-// loaded; Unload can be scripted to fail per host.
+// fakeZusb reports "absent" by default. Both verbs can fail per host.
 type fakeZusb struct {
 	mu  sync.Mutex
 	seq *sequence
 
-	loaded    map[string]bool
+	status    map[string]string
+	statusErr map[string]error
 	unloadErr map[string]error
 
 	statusCalls []string
@@ -231,16 +231,17 @@ type fakeZusb struct {
 func (z *fakeZusb) Status(_ context.Context, h inventory.Host) (string, error) {
 	z.mu.Lock()
 	z.statusCalls = append(z.statusCalls, h.Name)
-	loaded := z.loaded[h.Name]
+	state, ok := z.status[h.Name]
+	err := z.statusErr[h.Name]
 	z.mu.Unlock()
 
 	if z.seq != nil {
 		z.seq.add("zusb-status:" + h.Name)
 	}
-	if loaded {
-		return "loaded", nil
+	if !ok {
+		state = "absent"
 	}
-	return "unloaded", nil
+	return state, err
 }
 
 func (z *fakeZusb) Unload(_ context.Context, h inventory.Host) (string, error) {
@@ -347,7 +348,7 @@ func TestOffExportsZusbBeforeAnyHostIsPoweredOff(t *testing.T) {
 	}
 
 	seq := &sequence{}
-	zusb := &fakeZusb{seq: seq, loaded: map[string]bool{"f1": true}}
+	zusb := &fakeZusb{seq: seq, status: map[string]string{"f1": "loaded"}}
 	eng.zusb = zusb
 	power := &fakePower{
 		seq: seq,
@@ -426,6 +427,37 @@ func TestOffAbortsWhenNFSWontUnmount(t *testing.T) {
 	}
 }
 
+func TestOffAbortsWhenZusbStatusIsUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		err         error
+	}{
+		{"inspection failed", "absent", errors.New("zpool list failed")},
+		{"unknown", "unloaded", nil},
+		{"empty", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := testEngine(t, powertest.NewFakeShelly(t, true), "f0", "f1")
+			eng.downProbeInterval = time.Millisecond
+			power := &fakePower{onPowerOff: trackedLiveness(t, eng, "f0", "f1")}
+			eng.power = power
+			zusb := &fakeZusb{
+				status:    map[string]string{"f0": tc.state},
+				statusErr: map[string]error{"f0": tc.err},
+			}
+			eng.zusb = zusb
+
+			err := eng.Off(context.Background(), &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "f0") || !strings.Contains(err.Error(), "zusb") {
+				t.Errorf("Off error = %v, want zusb failure on f0", err)
+			}
+			if got := power.calls(); len(got) != 0 || len(zusb.unloadCalls) != 0 {
+				t.Errorf("poweroff = %v, unload = %v, want neither", got, zusb.unloadCalls)
+			}
+		})
+	}
+}
+
 // TestOffAbortsWhenZusbExportFails is the negative test for the second
 // pre-flight stage: a pool that will not export must abort before any
 // poweroff is sent, so the rack is never touched with the pool still held by
@@ -434,7 +466,7 @@ func TestOffAbortsWhenZusbExportFails(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, true)
 	eng := testEngine(t, shelly, "f0")
 	eng.zusb = &fakeZusb{
-		loaded:    map[string]bool{"f0": true},
+		status:    map[string]string{"f0": "loaded"},
 		unloadErr: map[string]error{"f0": errors.New("zusb-unload: zpool export failed")},
 	}
 	power := &fakePower{}

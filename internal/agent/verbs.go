@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -48,10 +49,26 @@ func runProbe() error {
 	return nil
 }
 
+// Listing a single pool fails both when it is absent and when inspection
+// fails. Only a successful list of all imported pool names can prove absence.
+func zusbImported() (bool, error) {
+	cmd := exec.Command("zpool", "list", "-H", "-o", "name")
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("zpool list: %w", err)
+	}
+	return slices.Contains(strings.Split(string(out), "\n"), zusbPool), nil
+}
+
 // runZusbStatus reports whether the removable backup pool is currently
 // imported here. Reading pool state needs no privileges.
 func runZusbStatus() error {
-	if err := exec.Command("zpool", "list", "-H", "-o", "name", zusbPool).Run(); err != nil {
+	imported, err := zusbImported()
+	if err != nil {
+		return err
+	}
+	if !imported {
 		fmt.Println("absent")
 		return nil
 	}
@@ -65,12 +82,16 @@ func runZusbStatus() error {
 // The no-op case is not an error: the caller runs this across every host it is
 // about to shut down, and the pool is on at most one of them.
 func runZusbUnload() error {
-	if err := exec.Command("zpool", "list", "-H", "-o", "name", zusbPool).Run(); err != nil {
+	imported, err := zusbImported()
+	if err != nil {
+		return err
+	}
+	if !imported {
 		fmt.Println("zusb is not imported here; nothing to do")
 		return nil
 	}
 
-	out, err := exec.Command("/usr/local/bin/zusb-unload").CombinedOutput()
+	out, err := runCommand("/usr/local/bin/zusb-unload")
 	fmt.Print(string(out))
 	if err != nil {
 		return fmt.Errorf("zusb-unload: %w", err)

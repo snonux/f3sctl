@@ -123,7 +123,7 @@ type NFSChecker interface {
 // test from being usable, by accident, to also stand in for a poweroff.
 type ZusbChecker interface {
 	// Status returns the zusb-status agent verb's trimmed output ("loaded" or
-	// something else).
+	// "absent").
 	Status(ctx context.Context, h inventory.Host) (string, error)
 	// Unload exports the pool (zusb-unload), returning combined diagnostic
 	// output for the log.
