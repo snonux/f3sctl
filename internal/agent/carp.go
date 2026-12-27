@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,12 +22,9 @@ var runCommand = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).CombinedOutput()
 }
 
-// fileExists is the seam for "is this host a CARP member", for the same
+// statCARPScript is the seam for "is this host a CARP member", for the same
 // reason as runCommand.
-var fileExists = func(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
+var statCARPScript = os.Stat
 
 // runCARPQuiesce stops everything on this host that can react to a CARP state
 // change, so that a rack-wide shutdown can take several hosts down at once.
@@ -75,7 +73,10 @@ var fileExists = func(path string) bool {
 // The caller says so in its log, because a half-run shutdown is exactly when
 // someone walks away thinking the rack is fine.
 func runCARPQuiesce() error {
-	if !fileExists(carpScript) {
+	if _, err := statCARPScript(carpScript); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("checking for CARP configuration: %w", err)
+		}
 		fmt.Println("no CARP configuration here; nothing to quiesce")
 		return nil
 	}
@@ -101,15 +102,20 @@ func stopFailbackCron() {
 
 // stopService stops one rc service, reporting why it was stopped.
 //
-// A service that is already stopped is success, not failure: service(8) exits
-// non-zero for it, and refusing to shut the rack down because the thing we
-// wanted stopped is stopped would be absurd. Anything else is a real error --
-// for devd the caller uses it to decide that hosts must go down one at a time
-// after all.
+// FreeBSD rc.subr returns 1 for both a stopped daemon and a failed status
+// check. Only its explicit message for this daemon confirms it is stopped.
+// An unknown devd state forces the caller to shut down one host at a time.
 func stopService(name, because string) error {
-	if _, err := runCommand("service", name, "status"); err != nil {
-		fmt.Printf("%s is not running; %s\n", name, because)
-		return nil
+	if out, err := runCommand("service", name, "status"); err != nil {
+		exit, ok := err.(interface{ ExitCode() int })
+		if ok && exit.ExitCode() == 1 && trimmed(out) == name+" is not running." {
+			fmt.Printf("%s is not running; %s\n", name, because)
+			return nil
+		}
+		if msg := trimmed(out); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+		return fmt.Errorf("checking %s status: %w", name, err)
 	}
 
 	if out, err := runCommand("service", name, "stop"); err != nil {
