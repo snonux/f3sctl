@@ -592,6 +592,7 @@ func TestOffFailsWhenAnAcceptedHostNeverGoesSilent(t *testing.T) {
 func TestOnRunsThroughFakeBackendsEndToEnd(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
 	eng := testEngine(t, shelly)
+	eng.probe = newSSHAnswers(hostNames(eng.cfg.Inventory.PowerGroup())...)
 
 	seq := &sequence{}
 	fans := &fakeFans{seq: seq}
@@ -708,7 +709,7 @@ func TestRewakeResendsToEveryHostAndLogsFailures(t *testing.T) {
 // reports the timeout and on() must word it as an incomplete wake.
 func TestOnFailsAndUnmutesWhenANodeNeverComesBack(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	eng := testEngine(t, shelly)
+	eng := testEngineFullInventory(t, shelly)
 	eng.fans = &fakeFans{}
 	eng.power = &fakePower{}
 	mon := &fakeMonitor{unmuteGogios: func(context.Context, io.Writer, func()) error {
@@ -735,7 +736,7 @@ func TestOnFailsAndUnmutesWhenANodeNeverComesBack(t *testing.T) {
 // muted -- not "woke, but Gogios is not fully un-muted".
 func TestOnInterruptedWhileWaitingForTheCluster(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	eng := testEngine(t, shelly)
+	eng := testEngineFullInventory(t, shelly)
 	eng.fans = &fakeFans{}
 	eng.power = &fakePower{}
 	mon := &fakeMonitor{unmuteGogios: abandonOnCancel}
@@ -780,7 +781,7 @@ func TestOnInterruptedWhileUnmuting(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			shelly := powertest.NewFakeShelly(t, false)
-			eng := testEngine(t, shelly)
+			eng := testEngineFullInventory(t, shelly)
 			eng.fans = &fakeFans{}
 			eng.power = &fakePower{}
 			ctx, cancel := context.WithCancel(context.Background())
@@ -835,7 +836,7 @@ func TestOnInterruptedBeforeTheFansIsNotARefusal(t *testing.T) {
 // (pinned in internal/gogios).
 func TestOnResendsMagicPacketsWhileTheClusterIsDown(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	eng := testEngine(t, shelly)
+	eng := testEngineFullInventory(t, shelly)
 	eng.fans = &fakeFans{}
 	power := &fakePower{}
 	eng.power = power
@@ -859,7 +860,7 @@ func TestOnResendsMagicPacketsWhileTheClusterIsDown(t *testing.T) {
 // incomplete wake, and the error says so.
 func TestOnReportsAGatewayFailureAfterACompleteWake(t *testing.T) {
 	shelly := powertest.NewFakeShelly(t, false)
-	eng := testEngine(t, shelly)
+	eng := testEngineFullInventory(t, shelly)
 	eng.fans = &fakeFans{}
 	eng.power = &fakePower{}
 	eng.monitor = &fakeMonitor{unmuteGogios: func(context.Context, io.Writer, func()) error {

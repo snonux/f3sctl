@@ -42,7 +42,7 @@ func (s *sshAnswers) SSH(_ context.Context, h inventory.Host) bool {
 // fast polling, so a wake's guest start runs in milliseconds.
 func vmTestEngine(t *testing.T, sshUp ...string) (*Engine, *fakePower) {
 	t.Helper()
-	eng := testEngine(t, powertest.NewFakeShelly(t, false))
+	eng := testEngineFullInventory(t, powertest.NewFakeShelly(t, false))
 	eng.fans = &fakeFans{}
 	pw := &fakePower{}
 	eng.power = pw
@@ -50,6 +50,7 @@ func vmTestEngine(t *testing.T, sshUp ...string) (*Engine, *fakePower) {
 	eng.vmPollEvery = time.Millisecond
 	eng.hostRewakeEvery = time.Millisecond
 	eng.cfg.UnmuteTimeout = config.Duration(200 * time.Millisecond)
+	eng.monitor = nil // Build the real monitor lazily over the fake power backend and test inventory.
 	return eng, pw
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"git.buetow.org/f3sctl/internal/gogios"
 	"git.buetow.org/f3sctl/internal/inventory"
@@ -29,12 +30,17 @@ func (e *Engine) on(ctx context.Context, log io.Writer, hosts []inventory.Host) 
 		return err
 	}
 
+	guestHosts := e.k3sHostsIn(hosts)
+	if len(guestHosts) > 0 && len(e.cfg.Inventory.ByRole(inventory.RoleCluster)) == 0 {
+		return e.wakeWithoutNodes(ctx, log, guestHosts)
+	}
+
 	// The k3s hosts boot with their guest off (vms.go), so the wake starts
 	// it once each host answers SSH. That runs alongside the Gogios wait
 	// below, which is waiting for exactly those guests; the log is shared by
 	// both goroutines, hence serialized.
 	log = serialized(log)
-	guests := e.startGuests(ctx, log, e.k3sHostsIn(hosts))
+	guests := e.startGuests(ctx, log, guestHosts)
 
 	e.reporter().Step("waiting for the k3s nodes, then un-muting Gogios")
 
@@ -63,6 +69,39 @@ func (e *Engine) on(ctx context.Context, log io.Writer, hosts []inventory.Host) 
 	}
 
 	fmt.Fprintln(log, "All k3s nodes answer; Gogios monitoring is un-muted.")
+	return nil
+}
+
+// Without cluster probes the monitor would return before the guest starts
+// finish. Wait for vm-start itself, keeping the usual wake budget and the
+// policy of un-muting on timeout but leaving the marker on cancellation.
+func (e *Engine) wakeWithoutNodes(ctx context.Context, log io.Writer, hosts []inventory.Host) error {
+	e.reporter().Step("waiting for the hosts to start their k3s guests")
+	fmt.Fprintln(log, "No k3s nodes configured. Waiting for the hosts to start their guests...")
+	wctx, cancel := context.WithTimeout(ctx, e.cfg.UnmuteTimeout.D())
+	defer cancel()
+	rewake := func(silent []inventory.Host) { e.rewake(log, silent) }
+	pending := e.untilHostsUp(wctx, log, hosts, e.startVM, rewake)
+	reportUnstartedGuests(log, pending)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("wake interrupted before un-muting Gogios. Once the guests are up, run "+
+			"`f3sctl monitoring unmute`: %w", err)
+	}
+
+	e.reporter().Step("un-muting Gogios")
+	err := e.UnmuteNow(ctx, log)
+	if len(pending) > 0 {
+		incomplete := fmt.Errorf("wake incomplete: k3s guests not started on %s within %s",
+			strings.Join(pending, ", "), e.cfg.UnmuteTimeout.D())
+		if err != nil {
+			return fmt.Errorf("%w; %w", incomplete, err)
+		}
+		return incomplete
+	}
+	if err != nil {
+		return wakeUnmuteError(ctx, err)
+	}
+	fmt.Fprintln(log, "All requested k3s guests started. Gogios monitoring is un-muted.")
 	return nil
 }
 

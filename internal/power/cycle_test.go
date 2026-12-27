@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"git.buetow.org/f3sctl/internal/inventory"
 )
 
 // fakeAC fakes ACBackend, recording each Set into a shared sequence so a test
@@ -70,6 +72,8 @@ type cycleRig struct {
 func newCycleRig(t *testing.T, up ...string) *cycleRig {
 	t.Helper()
 	rig := newOffTestRig(t, up...)
+	rig.eng.cfg.Inventory.Hosts = inventory.Default().Hosts
+	rig.eng.monitor = &fakeMonitor{}
 	seq := &sequence{}
 	rig.power.seq = seq
 	ac := &fakeAC{seq: seq, state: true}

@@ -163,6 +163,9 @@ func TestSnapshotSelectorsMatchWhatTheEngineTouches(t *testing.T) {
 			}
 			eng.fans = &fakeFans{}
 			eng.monitor = &fakeMonitor{}
+			if tc.wakes {
+				eng.probe = newSSHAnswers(hostNames(eng.cfg.Inventory.PowerGroup())...)
+			}
 
 			if err := tc.act(eng, context.Background(), &bytes.Buffer{}); err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
