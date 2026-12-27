@@ -158,3 +158,32 @@ for (const plug of ['ac', 'fans']) {
     assert.equal(result.code, 2);
   });
 }
+
+// Mirror TestRunStatusShowsAnUnreportedPlugAsUnknown in internal/client.
+function plugStatus(entities) {
+  return invokeCLI(['status'], {
+    '/': { properties: { apiVersion: 1 }, links: [{ rel: ['status'], href: '/readings' }] },
+    '/readings': { entities },
+  });
+}
+
+for (const [name, fans, ac, wantFans, wantAC] of [
+  ['no plugs', undefined, undefined, 'unknown', 'unknown'],
+  ['IP only', { ip: '192.0.2.1' }, { ip: '192.0.2.2' }, 'unknown', 'unknown'],
+  ['missing and string on', {}, { on: 'false' }, 'unknown', 'unknown'],
+  ['null and numeric on', { on: null }, { on: 1 }, 'unknown', 'unknown'],
+  ['errors', { on: false, error: 'timeout' }, { error: 'timeout' }, 'unknown', 'unknown'],
+  ['only fans', { on: false }, undefined, 'off', 'unknown'],
+  ['only AC', undefined, { on: false }, 'unknown', 'off'],
+  ['fans on', { on: true }, { on: false }, 'on', 'off'],
+  ['AC on', { on: false }, { on: true }, 'off', 'on'],
+]) {
+  test(`plug status with ${name}`, async () => {
+    const entities = [];
+    if (fans) entities.push({ class: ['fans'], properties: fans });
+    if (ac) entities.push({ class: ['ac'], properties: ac });
+    const result = await plugStatus(entities);
+    assert.deepEqual(result.logs, [`fans ${wantFans}`, `ac ${wantAC}`]);
+    assert.equal(result.code, 0);
+  });
+}

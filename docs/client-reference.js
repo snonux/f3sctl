@@ -125,12 +125,10 @@ async function showStatus() {
     console.log(`${p.name.padEnd(4)} ${describe(p).padEnd(10)} ${p.ping ? p.ms.toFixed(1) + 'ms' : ''}`);
   }
 
-  for (const f of entities(status, 'fans')) {
-    // An unreachable plug is "unknown", never "off".
-    console.log(`fans ${f.properties.error ? 'unknown' : (f.properties.on ? 'on' : 'off')}`);
-  }
-  for (const a of entities(status, 'ac')) {
-    console.log(`ac ${a.properties.error ? 'unknown' : (a.properties.on ? 'on' : 'off')}`);
+  for (const plug of ['fans', 'ac']) {
+    const p = entities(status, plug)[0]?.properties;
+    const known = typeof p?.on === 'boolean' && !p.error;
+    console.log(`${plug} ${known ? (p.on ? 'on' : 'off') : 'unknown'}`);
   }
   return status;
 }
