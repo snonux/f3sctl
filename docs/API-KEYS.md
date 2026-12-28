@@ -69,7 +69,7 @@ The key is **never** accepted in the query string — bozohttpd logs request
 URIs to syslog and relayd logs connections, so a key in a URL would be written
 to two logs on three machines. It is only ever read from the `X-API-Key`
 header. Keep that in mind when choosing where to store it on the client side
-(see `CLIENT.md` §1).
+(see [client setup](CLIENT/discovery.md#1-the-two-constants)).
 
 ---
 
@@ -175,7 +175,8 @@ curl -sS -H "X-API-Key: $GOODKEY" https://f3s.buetow.org/cgi-bin/f3sctl/ -o /dev
 ```
 
 A revoked client sees `401` with `{"class":["error"],"properties":{"status":401,"message":"..."}}`.
-Missing and wrong keys are deliberately indistinguishable (see `CLIENT.md` §7),
+Missing and wrong keys are deliberately indistinguishable,
+as explained in [API errors](CLIENT/actions.md#7-errors),
 so a revoked client cannot tell "my key was removed" from "my key is wrong" —
 both look the same, by design.
 

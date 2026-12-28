@@ -2,10 +2,8 @@
 //
 // Reference f3sctl API client.
 //
-// It knows two things: the base URL and the API key. Every path it fetches
-// came out of a response -- grep this file for a literal path such as
-// "/status" and you will not find one. That is the property that makes a
-// client survive server changes, and it is what docs/CLIENT.md asks for.
+// Supply the base URL and API key. The server supplies each path through
+// discovery, as described in docs/CLIENT.md.
 //
 // Dependency-free and small enough to adapt for PebbleKit JS, where fetch()
 // becomes XMLHttpRequest and the CLI wrapper at the bottom is replaced by
@@ -22,7 +20,7 @@
 const BASE = process.env.F3SCTL_URL;
 const KEY = process.env.F3SCTL_KEY;
 
-// The one apiVersion this client understands. Per CLIENT.md section 2, a
+// The one apiVersion this client understands. Per CLIENT/discovery.md §2, a
 // client must stop rather than guess when the server speaks a newer one.
 // v1 has served since the API's first release; the per-domain package
 // restructure moved no wire shape, so the version never bumped.
@@ -33,7 +31,7 @@ const SUPPORTED_API_VERSION = 1;
 // The server returns root-relative hrefs ("/cgi-bin/f3sctl/status") because it
 // sits behind relayd and cannot know the public scheme and hostname the client
 // used. Resolving them against the base is the client's job, per RFC 3986 and
-// section 3 of CLIENT.md -- and note this is still not "building a path": the
+// CLIENT/discovery.md §3 -- and note this is still not "building a path": the
 // path came from the server, only the origin is ours.
 function resolve(href) {
   return new URL(href, BASE).toString();
@@ -51,8 +49,8 @@ async function request(href, method = 'GET', fields = null) {
   const body = await res.json().catch(() => null);
 
   if (res.status === 401) throw new Error('API key rejected');
-  // A 409 means we acted on stale state. Re-fetching is the whole remedy;
-  // retrying the same request is not (CLIENT.md section 8).
+  // Surface both job conflicts and plug warnings to the caller. Never
+  // automatically retry a cut. See CLIENT/actions.md §§6–8.
   if (res.status === 409) throw new Error(`stale state: ${body?.properties?.message ?? res.status}`);
   if (!res.ok && res.status !== 202) {
     throw new Error(body?.properties?.message ?? `HTTP ${res.status}`);
@@ -80,7 +78,7 @@ function follow(entity, rel) {
 }
 
 // action finds an offered action by name. Absent means "not available now" --
-// not an error to work around (CLIENT.md section 3).
+// not an error to work around (CLIENT/discovery.md §3).
 function action(entity, name) {
   return (entity.actions ?? []).find((a) => a.name === name) ?? null;
 }
@@ -106,7 +104,7 @@ function entities(entity, cls) {
 
 // describe maps the two probe signals onto what a user should be told. The
 // third case is deliberately hedged: an off host and one hung in single-user
-// are indistinguishable from here (CLIENT.md section 4).
+// are indistinguishable from here (CLIENT/state.md §4).
 function describe(p) {
   // sshd answering means up even when ICMP is filtered on the way.
   if (p.ssh) return 'up';
@@ -150,7 +148,7 @@ function advertisedTimeoutMs({ staleAfterSeconds }) {
 // waitForJob polls until the job accepted by the POST stops running.
 //
 // relayd balances requests between pi0 and pi1, so a poll can return an
-// older job or no job at all (CLIENT.md sections 5 and 9). Keep the longest
+// older job or no job at all (CLIENT/jobs.md §§5 and 9). Keep the longest
 // ceiling advertised for this job, measured from the original start time.
 async function waitForJob(entry, accepted, timeoutMs = null) {
   const href = follow(entry, 'job');

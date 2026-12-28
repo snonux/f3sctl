@@ -32,7 +32,8 @@ Use `mage install` for `~/bin/f3sctl`. From a laptop, configure the
 - **Administrators** — [Configure the inventory](docs/FLEET.md#inventory),
   [enable Shelly HTTPS](docs/FLEET.md#shelly-https),
   [manage API keys](docs/API-KEYS.md) and [upgrade the fleet](docs/FLEET.md#building-and-upgrading).
-- **Client authors** — Follow the [API guide](docs/CLIENT.md) and
+- **Client authors** — Start with the [API guide](docs/CLIENT.md),
+  [walk through a shutdown](docs/CLIENT/example.md) or try the
   [reference client](docs/client-reference.js).
 - **Contributors** — See the [architecture](docs/ARCHITECTURE.md) and
   [agent security boundary](docs/ARCHITECTURE.md#5-security-boundary).

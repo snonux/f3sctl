@@ -2,7 +2,8 @@
 
 The CLI and Siren API share a power engine. For operating procedures and
 configuration, see the [fleet guide](FLEET.md). The [API guide](CLIENT.md)
-defines the client contract and includes a
+defines the client contract. See [job polling](CLIENT/jobs.md),
+[confirmation and conflicts](CLIENT/actions.md) and the
 [reference implementation](client-reference.js).
 
 ---
