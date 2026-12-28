@@ -27,10 +27,9 @@ func isVMStart(args []string) bool {
 }
 
 // startsGuests reports whether args name a command that starts a k3s guest
-// over SSH: `power vms on`, and every wake of a k3s host -- `power on`,
-// `power all on` (all are woken, but only f0/f1 get a guest started), `power
-// fN on` for one of those two. `power hosts on` and `power f2|f3 on` start no
-// guest and need no key: r2 autostarts on f3 (inventory.GuestStartHosts).
+// over SSH. In the default inventory, only f0 and f1 need explicit starts.
+// Neither `power hosts on` nor a wake of f2 or f3 needs the SSH key.
+// The guest r2 autostarts when f3 boots.
 func startsGuests(cfg config.Config, args []string) bool {
 	if len(args) == 0 || args[0] != "power" {
 		return false
@@ -52,6 +51,9 @@ func startsGuests(cfg config.Config, args []string) bool {
 	}
 	return false
 }
+
+const hostWakeFallback = "run `f3sctl power hosts on` to wake the cluster hosts. " +
+	"This skips explicit guest starts. Guests can still autostart."
 
 // routeGuestStart sends a wake that starts k3s guests through the API when
 // this machine has no readable f3sctl SSH key but has an API to use, and
@@ -77,10 +79,7 @@ func routeGuestStart(ctx context.Context, cfg config.Config, args []string, flag
 	fmt.Fprintln(stderr, "f3sctl: no f3sctl SSH key here to start the k3s guests with; "+
 		"waking through the API")
 	if err := runRemote(ctx, cfg, args, flags, stdout, stderr); err != nil {
-		// Before the guests stopped autostarting, this wake ran locally and
-		// needed no API; say how to still wake the rack while it is down.
-		return true, fmt.Errorf("%w (if the API is unreachable, `f3sctl power hosts on` "+
-			"wakes the hosts from here without their k3s guests)", err)
+		return true, fmt.Errorf("%w. If the API is unreachable, %s", err, hostWakeFallback)
 	}
 	return true, nil
 }
@@ -89,15 +88,14 @@ func routeGuestStart(ctx context.Context, cfg config.Config, args []string, flag
 // f3sctl SSH key. It names the way out that fits how the command got here:
 // under --local, dropping it; otherwise (no API configured, so
 // routeGuestStart left it local) configuring the API. A wake also gets
-// `power hosts on`, which needs no key; `power vms on` does not, since waking
-// the hosts without their guests is no way to start the guests.
+// `power hosts on`, which needs no key and cannot replace `power vms on`.
 func guestStartRefusal(idErr error, local, vmStart bool) error {
 	way := "Configure the API (api_url or F3SCTL_URL, and a key in F3SCTL_KEY or api_key_file) to go through it"
 	if local {
 		way = "Drop --local to go through the API"
 	}
 	if !vmStart {
-		way += ", or run `f3sctl power hosts on` to wake the hosts without their guests"
+		way += ", or " + hostWakeFallback
 	}
 	return fmt.Errorf("cannot start the k3s guests from here: %w.\n"+
 		"The f3sctl key is pinned to pi0/pi1. %s", idErr, way)

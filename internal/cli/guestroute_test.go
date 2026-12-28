@@ -15,8 +15,8 @@ import (
 )
 
 // TestStartsGuestsClassifiesEveryWake pins which commands start a k3s guest
-// over SSH and so need the key pinned to pi0/pi1: every wake of f0/f1/f3 and
-// `power vms on`, but not `power hosts on`, `power f2 on` or anything else.
+// over SSH and so need the key pinned to pi0/pi1. This fixture has one
+// host that needs an explicit start (f0) and one standalone host (f2).
 func TestStartsGuestsClassifiesEveryWake(t *testing.T) {
 	cfg := powerConfig(t, powertest.NewFakeShelly(t, false)) // f0 (power group) and f2
 	for _, tc := range []struct {
@@ -58,7 +58,7 @@ func TestVMStartRoutesThroughTheAPI(t *testing.T) {
 	}
 }
 
-// TestPowerHostsOnNeedsNoKey: the hosts-only wake starts no guest, so it
+// TestPowerHostsOnNeedsNoKey: the hosts-only wake skips SSH guest starts, so it
 // runs locally on the lab LAN without an SSH key and without the API -- the
 // way to wake the rack from earth when the API is down.
 func TestPowerHostsOnNeedsNoKey(t *testing.T) {
@@ -91,7 +91,7 @@ func TestPowerHostsOnNeedsNoKey(t *testing.T) {
 
 // TestGuestStartRefusalNamesTheFittingWayOut: --local is told to drop it,
 // a run with no API is told to configure one, and `power vms on` is never
-// pointed at `power hosts on`, which cannot start a guest.
+// pointed at `power hosts on`, which skips explicit guest starts.
 func TestGuestStartRefusalNamesTheFittingWayOut(t *testing.T) {
 	idErr := errors.New("no readable SSH identity")
 	for _, tc := range []struct {
@@ -102,6 +102,7 @@ func TestGuestStartRefusalNamesTheFittingWayOut(t *testing.T) {
 		{"--local wake", true, false, []string{"Drop --local", "power hosts on"}, []string{"Configure the API"}},
 		{"wake with no API", false, false, []string{"Configure the API", "power hosts on"}, []string{"Drop --local"}},
 		{"--local vms on", true, true, []string{"Drop --local"}, []string{"power hosts on"}},
+		{"vms on with no API", false, true, []string{"Configure the API"}, []string{"power hosts on"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := guestStartRefusal(idErr, tc.local, tc.vmStart).Error()
@@ -116,6 +117,18 @@ func TestGuestStartRefusalNamesTheFittingWayOut(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkHostWakeFallback(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected a wake error with a host-only fallback")
+	}
+	for _, want := range []string{"power hosts on", "skips explicit guest starts", "can still autostart"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
 	}
 }
 
@@ -135,6 +148,7 @@ func TestKeylessWakeWithoutAnAPIIsRefusedLocally(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Configure the API") {
 		t.Fatalf("err = %v, want the keyless refusal naming the API", err)
 	}
+	checkHostWakeFallback(t, err)
 	if got := shelly.SetCalls(); len(got) != 0 {
 		t.Errorf("Switch.Set calls = %v, want none", got)
 	}
@@ -178,9 +192,7 @@ func TestPowerAllOnWithoutAKeyGoesThroughTheAPI(t *testing.T) {
 	if !strings.Contains(stderr, "waking through the API") || hits.Load() == 0 {
 		t.Errorf("stderr = %q, API hits = %d; want the wake routed through the API", stderr, hits.Load())
 	}
-	if err == nil || !strings.Contains(err.Error(), "power hosts on") {
-		t.Errorf("err = %v, want the failed API detour to name `power hosts on`", err)
-	}
+	checkHostWakeFallback(t, err)
 	if strings.Contains(out, "magic packet") {
 		t.Errorf("output = %q, want no local wake", out)
 	}
