@@ -2,8 +2,76 @@ package power
 
 import (
 	"bytes"
+	"errors"
+	"net"
 	"testing"
+	"time"
+
+	"git.buetow.org/f3sctl/internal/config"
+	"git.buetow.org/f3sctl/internal/inventory"
 )
+
+func TestWakeSendsMagicPacket(t *testing.T) {
+	cfg := config.Default()
+	cfg.Inventory.Broadcast = "127.0.0.1"
+	h := inventory.Host{Name: "test", MAC: "02:01:23:45:67:89"}
+	receiver, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(cfg.Inventory.Broadcast)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = receiver.Close() }()
+
+	// Check the production destination before redirecting to the
+	// ephemeral port. Both cases exercise the real UDP write.
+	wake := func(t *testing.T, closeBeforeWrite bool) error {
+		t.Helper()
+		e, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.dialUDP = func(network string, local, remote *net.UDPAddr) (*net.UDPConn, error) {
+			if network != "udp4" || remote.String() != "127.0.0.1:9" {
+				t.Fatalf("dial %s %s, want udp4 127.0.0.1:9", network, remote)
+			}
+			conn, err := net.DialUDP(network, local, receiver.LocalAddr().(*net.UDPAddr))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if closeBeforeWrite {
+				if err := conn.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return conn, nil
+		}
+		return e.powerBackend().Wake(h)
+	}
+
+	t.Run("send", func(t *testing.T) {
+		if err := wake(t, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := receiver.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		mac := []byte{0x02, 0x01, 0x23, 0x45, 0x67, 0x89}
+		want := append(bytes.Repeat([]byte{0xff}, 6), bytes.Repeat(mac, 16)...)
+		got := make([]byte, len(want)+1) // detect a trailing byte too
+		n, err := receiver.Read(got)
+		if err != nil {
+			t.Fatalf("reading magic packet: %v", err)
+		}
+		if !bytes.Equal(got[:n], want) {
+			t.Errorf("packet = %x, want %x", got[:n], want)
+		}
+	})
+
+	t.Run("write error", func(t *testing.T) {
+		if err := wake(t, true); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Wake error = %v, want wrapped net.ErrClosed", err)
+		}
+	})
+}
 
 // TestMagicPacket checks the wire format: six 0xFF bytes then the MAC sixteen
 // times. This is worth pinning because a malformed packet fails silently --

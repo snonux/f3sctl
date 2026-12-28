@@ -64,7 +64,11 @@ func (e *Engine) Wake(h inventory.Host) error {
 	// or Linux for an unconnected UDP socket bound this way, so this works
 	// unprivileged — which is what lets the CGI (running as _httpd) wake
 	// hosts without any doas rule.
-	conn, err := net.DialUDP("udp4", nil, addr)
+	dial := e.dialUDP
+	if dial == nil {
+		dial = net.DialUDP
+	}
+	conn, err := dial("udp4", nil, addr)
 	if err != nil {
 		return fmt.Errorf("opening broadcast socket: %w", err)
 	}

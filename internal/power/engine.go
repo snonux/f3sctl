@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,10 @@ type Engine struct {
 	sshInit sync.Once
 
 	report Reporter
+
+	// dialUDP lets Wake tests redirect port 9 to a loopback listener.
+	// A nil dialer uses net.DialUDP.
+	dialUDP func(network string, local, remote *net.UDPAddr) (*net.UDPConn, error)
 
 	// isUp probes one host: whether it answered ICMP, and -- separately --
 	// whether the probe reached any conclusion at all.
